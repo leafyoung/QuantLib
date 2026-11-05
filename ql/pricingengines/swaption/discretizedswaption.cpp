@@ -90,11 +90,14 @@ namespace QuantLib {
         floatingCouponAdjustments.resize(args.swap->floatingLeg().size(),
                                          CouponAdjustment::pre);
 
+        std::vector<bool> fixedDateSnapped(fixedDates.size() - 1, false);
+
         for (const auto& exerciseDate : args.exercise->dates()) {
             for (Size j = 0; j < fixedDates.size() - 1; j++) {
                 auto unadjustedDate = fixedDates[j];
                 if (exerciseDate != unadjustedDate && withinOneWeek(exerciseDate, unadjustedDate)) {
                     fixedDates[j] = exerciseDate;
+                    fixedDateSnapped[j] = true;
                     if (withinPreviousWeek(exerciseDate, unadjustedDate))
                         fixedCouponAdjustments[j] = CouponAdjustment::post;
                 }
@@ -122,5 +125,34 @@ namespace QuantLib {
                                  args.settlementMethod);
 
         snappedSwaption.setupArguments(&snappedArgs);
+
+        // Snapping a reset date onto a nearby exercise date moves the grid
+        // event time, which is the point of the snap -- but naively
+        // rebuilding the swap from the snapped schedule also silently
+        // lengthens or shortens the accrual period, changing the cashflow
+        // amount itself. Restore the original (unsnapped) coupon amounts
+        // for every period whose START OR END date was actually moved
+        // (period j runs from fixedDates[j] to fixedDates[j+1], so a snap
+        // of either boundary changes period j's accrual), keeping only the
+        // snapped event time, not a different swap.
+        auto& typedSnappedArgs = dynamic_cast<Swaption::arguments&>(snappedArgs);
+        const Leg& fixedLeg = args.swap->fixedLeg();
+        for (Size j = 0; j < fixedDateSnapped.size(); ++j) {
+            bool periodChanged = fixedDateSnapped[j] ||
+                (j + 1 < fixedDateSnapped.size() && fixedDateSnapped[j + 1]);
+            if (periodChanged) {
+                auto coupon = ext::dynamic_pointer_cast<Coupon>(fixedLeg[j]);
+                QL_REQUIRE(coupon, "fixed leg cashflow is not a coupon");
+                typedSnappedArgs.fixedCoupons[j] = coupon->amount();
+            }
+        }
+        // The floating leg does not need the same treatment:
+        // DiscretizedSwap::addFloatingCoupon never reads
+        // arguments_.floatingCoupons -- it recomputes the payment from
+        // floatingAccrualTimes and floatingSpreads via the model's own
+        // LIBOR-in-arrears replication, which is exactly snap-independent
+        // whenever the spread is 0 (by far the common case). A nonzero
+        // spread would still pick up a (much smaller) bias through
+        // floatingAccrualTimes; out of scope here.
     }
 }

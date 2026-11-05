@@ -372,6 +372,81 @@ BOOST_AUTO_TEST_CASE(testTreeEngineTimeSnapping) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testTreeEngineTimeSnappingPreservesCashflows) {
+    BOOST_TEST_MESSAGE(
+        "Testing that snapping exercise dates preserves cashflow amounts...");
+
+    // Regression test: testTreeEngineTimeSnapping above compares the tree
+    // against FdHullWhiteSwaptionEngine with a 1.0 absolute tolerance on a
+    // notional of 10000; that is too loose a reference for this bug (cross
+    // -method tree/FD noise on a 10Y underlying is itself of order 1, as
+    // large as the ~1bp-of-notional bias prepareSwaptionWithSnappedDates
+    // introduces by rebuilding cashflows from the snapped, lengthened
+    // period instead of keeping the original amounts). Isolate the bias
+    // instead with an exact, noise-free reference: at near-zero volatility
+    // a deep-ITM European swaption's value is deterministic -- exercise is
+    // certain, so the price must equal exactly the NPV of the remaining
+    // swap as of the exercise date, with no model or discretization
+    // dependence at all. A forward-starting swap over that same remaining
+    // period, independently priced via DiscountingSwapEngine, gives that
+    // exact reference.
+
+    Date today = Date(8, Jul, 2021);
+    Settings::instance().evaluationDate() = today;
+
+    RelinkableHandle<YieldTermStructure> termStructure;
+    termStructure.linkTo(ext::make_shared<FlatForward>(today, 0.02, Actual365Fixed()));
+    auto index = ext::make_shared<Euribor3M>(termStructure);
+
+    auto effectiveDate = Date(15, May, 2025);
+    auto maturityDate = Date(15, May, 2035);
+    auto calendar = index->fixingCalendar();
+    // a call date within a week of the 2030-05-15 reset, so the snap
+    // actually fires (unlike callDate == the reset date itself, which
+    // needs no snap)
+    auto callDate = calendar.advance(Date(15, May, 2030), 2, Days);
+
+    // deep ITM payer (1% fixed vs a 2% curve): exercise is certain at
+    // near-zero vol, so no optionality discount muddies the comparison
+    ext::shared_ptr<VanillaSwap> swap = MakeVanillaSwap(Period(10, Years), index)
+                                            .withFixedRate(0.01)
+                                            .withEffectiveDate(effectiveDate)
+                                            .withNominal(10000.00)
+                                            .withType(Swap::Type::Payer);
+
+    auto europeanExercise = ext::make_shared<EuropeanExercise>(callDate);
+    auto swaption = ext::make_shared<Swaption>(swap, europeanExercise);
+
+    // reference: the unsnapped remaining swap, 2030-05-15 (the original,
+    // unshifted reset) to maturity, priced today on the same curve
+    ext::shared_ptr<VanillaSwap> referenceSwap =
+        MakeVanillaSwap(Period(), index)
+            .withEffectiveDate(Date(15, May, 2030))
+            .withTerminationDate(maturityDate)
+            .withFixedRate(0.01)
+            .withNominal(10000.00)
+            .withType(Swap::Type::Payer);
+    referenceSwap->setPricingEngine(ext::make_shared<DiscountingSwapEngine>(termStructure));
+    const Real referenceNPV = referenceSwap->NPV();
+    QL_REQUIRE(referenceNPV > 0.0,
+               "test setup error: reference swap should be unambiguously ITM");
+
+    auto model = ext::make_shared<HullWhite>(termStructure, 0.03, 1.0e-6);
+
+    swaption->setPricingEngine(ext::make_shared<TreeSwaptionEngine>(model, 14 * 4 * 4));
+    const Real npvTree = swaption->NPV();
+
+    const Real tolerance = 1.0e-2;
+    if (std::abs(npvTree - referenceNPV) > tolerance) {
+        BOOST_ERROR(std::fixed << std::setprecision(4)
+                    << "tree price at near-zero vol should match the exact "
+                       "deep-ITM intrinsic value at " << io::iso_date(callDate)
+                    << ": tree=" << npvTree << ", reference=" << referenceNPV
+                    << ", diff=" << (npvTree - referenceNPV)
+                    << " exceeds tolerance " << tolerance);
+    }
+}
+
 BOOST_AUTO_TEST_CASE(testBermudanOISSwaptionWithHW) {
 
     BOOST_TEST_MESSAGE(
