@@ -19,18 +19,18 @@
 
 #include "toplevelfixture.hpp"
 #include "utilities.hpp"
-#include <ql/math/integrals/gaussianquadratures.hpp>
 #include <ql/math/interpolations/cubicinterpolation.hpp>
-#include <ql/cashflows/backwardlookingvariancetime.hpp>
 #include <ql/cashflows/cashflows.hpp>
 #include <ql/cashflows/iborcoupon.hpp>
 #include <ql/cashflows/overnightindexedcoupon.hpp>
 #include <ql/cashflows/overnightindexedcouponpricer.hpp>
+#include <ql/cashflows/backwardlookingvariancetime.hpp>
 #include <ql/cashflows/blackovernightindexedcouponpricer.hpp>
 #include <ql/currencies/america.hpp>
 #include <ql/indexes/ibor/sofr.hpp>
 #include <ql/pricingengines/blackformula.hpp>
 #include <ql/settings.hpp>
+#include <ql/currencies/america.hpp>
 #include <ql/termstructures/yield/discountcurve.hpp>
 #include <ql/time/calendars/unitedstates.hpp>
 #include <ql/time/daycounters/actual360.hpp>
@@ -43,6 +43,7 @@
 #include <iomanip>
 #include <string>
 #include <ql/math/rounding.hpp>
+#include <ql/math/integrals/gaussianquadratures.hpp>
 
 using namespace QuantLib;
 using namespace boost::unit_test_framework;
@@ -2921,16 +2922,101 @@ BOOST_AUTO_TEST_CASE(testOvernightLegWeekendStub) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testRequiredTodaysFixing) {
+    BOOST_TEST_MESSAGE("Testing required today's fixing before overnight coupon projection...");
+
+    const Date today(10, November, 2026);
+    Settings::instance().evaluationDate() = today;
+    const Calendar calendar = WeekendsOnly();
+    const auto curve = ext::make_shared<FlatForward>(today, 0.025, Actual360());
+    const auto index = ext::make_shared<OvernightIndex>(
+        "RequiredToday", 0, USDCurrency(), calendar, Actual360(),
+        Handle<YieldTermStructure>(curve));
+
+    for (Natural lookback : {0, 2}) {
+        for (bool shift : {false, true}) {
+            // Unshifted lookback cannot use compressed value dates.
+            for (bool telescopic : {false, true}) {
+                if (telescopic && lookback != 0 && !shift)
+                    continue;
+                for (int historyState : {0, 1, 2}) {
+                    index->clearFixings();
+                    if (historyState != 0)
+                        index->addFixing(
+                            today, historyState == 1 ? Real(Null<Real>()) : Real(0.11));
+                    for (bool enforce : {false, true}) {
+                        Settings::instance().enforcesTodaysHistoricFixings() = enforce;
+                        const Date start = calendar.advance(today, lookback, Days);
+                        const Date end = calendar.advance(start, 25, Days);
+                        const OvernightIndexedCoupon coupon(
+                            end, 10000.0, start, end, index, 1.0, 0.0, Date(), Date(),
+                            Actual360(), telescopic, RateAveraging::Compound, lookback, 0, shift);
+                        BOOST_REQUIRE_EQUAL(coupon.fixingDates().front(), today);
+                        BOOST_TEST_CONTEXT("lookback=" << lookback << ", shift=" << shift
+                                           << ", telescopic=" << telescopic
+                                           << ", historyState=" << historyState
+                                           << ", enforce=" << enforce) {
+                            if (enforce && historyState != 2) {
+                                BOOST_CHECK_THROW(coupon.rate(), Error);
+                            } else {
+                                // Independent business-day enumeration and deposit products:
+                                // no coupon schedule or index/pricer forecasting is used.
+                                Real factor = 1.0;
+                                for (Integer i = 0; i < 25; ++i) {
+                                    const Date observation = calendar.advance(today, i, Days);
+                                    const Date nextObservation =
+                                        calendar.advance(today, i + 1, Days);
+                                    const Time depositSpan =
+                                        Actual360().yearFraction(observation, nextObservation);
+                                    const Rate forecast = (curve->discount(observation) /
+                                        curve->discount(nextObservation) - 1.0) / depositSpan;
+                                    const Rate fixing =
+                                        i == 0 && historyState == 2 ? Real(0.11) : forecast;
+                                    const Date accrual = calendar.advance(start, i, Days);
+                                    const Date nextAccrual = calendar.advance(start, i + 1, Days);
+                                    const Time span = shift ? depositSpan :
+                                        Actual360().yearFraction(accrual, nextAccrual);
+                                    factor *= 1.0 + fixing * span;
+                                }
+                                const Date rateStart = shift ? today : start;
+                                const Date rateEnd = calendar.advance(rateStart, 25, Days);
+                                const Time tau = Actual360().yearFraction(rateStart, rateEnd);
+                                QL_CHECK_SMALL(coupon.rate() - (factor - 1.0) / tau, 1.0e-11);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // A coupon whose first observation is tomorrow does not require today's fixing.
+    index->clearFixings();
+    Settings::instance().enforcesTodaysHistoricFixings() = true;
+    const Date tomorrow = calendar.advance(today, 1, Days);
+    const Date end = calendar.advance(tomorrow, 10, Days);
+    const OvernightIndexedCoupon future(end, 10000.0, tomorrow, end, index);
+    BOOST_CHECK_NO_THROW(future.rate());
+}
+
+
+// like CHECK_OIS_COUPON_RESULT, but a NaN on either side fails
+#define CHECK_OIS_NAN_SAFE(what, calculated, expected, tolerance)                      \
+    if (!(std::fabs((calculated) - (expected)) <= (tolerance))) {                      \
+        BOOST_ERROR("Failed to reproduce " what ":"                                    \
+                    << "\n    expected:   " << std::setprecision(12) << (expected)     \
+                    << "\n    calculated: " << std::setprecision(12) << (calculated)); \
+    }
+
 namespace {
 
     // squared damping of the volatility of a backward-looking rate, integrated numerically
     Real integratedSquaredDamping(Time start, Time end, Real q) {
-        auto psiSquared = [=](Time t) {
-            Real psi = std::min(1.0, std::pow((end - t) / (end - start), q));
+        auto psiSquared = [=](Time t) -> Real {
+            Real psi = std::min<Real>(1.0, std::pow((end - t) / (end - start), q));
             return psi * psi;
         };
         GaussLegendreIntegrator integrator(64);
-        Time elapsed = std::max(start, 0.0);
+        Time elapsed = std::max<Real>(start, 0.0);
         Real total = elapsed;
         if (end > elapsed)
             total += integrator(psiSquared, elapsed, end);
@@ -2943,31 +3029,41 @@ BOOST_AUTO_TEST_CASE(testBackwardLookingVarianceTime) {
     BOOST_TEST_MESSAGE("Testing the variance time of a backward-looking rate...");
 
     // linear damping: s + (end - s)^3 / (3 (end - start)^2)
-    CHECK_OIS_COUPON_RESULT("linear damping, accrual period in the future",
-                            backwardLookingVarianceTime(0.5, 1.0), 0.5 + 0.125 / 0.75, 1e-14);
-    CHECK_OIS_COUPON_RESULT("linear damping, accrual period started",
-                            backwardLookingVarianceTime(-0.25, 0.75), 0.75 * 0.75 * 0.75 / 3.0, 1e-14);
+    CHECK_OIS_NAN_SAFE("linear damping, accrual period in the future",
+                       backwardLookingVarianceTime(0.5, 1.0), 0.5 + 0.125 / 0.75, 1e-14);
+    CHECK_OIS_NAN_SAFE("linear damping, accrual period started",
+                       backwardLookingVarianceTime(-0.25, 0.75), 0.75 * 0.75 * 0.75 / 3.0, 1e-14);
     // a single fixing leaves nothing to damp
-    CHECK_OIS_COUPON_RESULT("single fixing", backwardLookingVarianceTime(1.0, 1.0, 2.0), 1.0, 1e-14);
+    // written as an equality so that a NaN result fails
+    BOOST_CHECK(backwardLookingVarianceTime(1.0, 1.0, 2.0) == 1.0);
+    // an accrual period that has ended contributes only its elapsed part, which is zero
+    CHECK_OIS_NAN_SAFE("period in the past", backwardLookingVarianceTime(-2.0, -1.0, 2.0), 0.0,
+                       1e-14);
 
     struct TestCase {
         Time start, end;
         Real q;
     };
     const TestCase cases[] = {
-        {0.5, 1.0, 1.0},   {0.5, 1.0, 0.5},   {0.5, 1.0, 2.5}, {-0.25, 0.75, 1.0},
+        {0.5, 1.0, 1.0},    {0.5, 1.0, 0.5}, {0.5, 1.0, 2.5},  {-0.25, 0.75, 1.0},
         {-0.25, 0.75, 2.0}, {0.0, 2.0, 1.5}, {9.9, 10.1, 3.0},
     };
     for (const auto& c : cases) {
         Real expected = integratedSquaredDamping(c.start, c.end, c.q);
         Real calculated = backwardLookingVarianceTime(c.start, c.end, c.q);
-        CHECK_OIS_COUPON_RESULT("variance time against numerical integration", calculated, expected, 1e-12);
-        BOOST_CHECK(calculated >= std::max(c.start, 0.0) && calculated <= c.end);
+        CHECK_OIS_NAN_SAFE("variance time against numerical integration", calculated, expected,
+                           1e-12);
+        BOOST_CHECK(calculated >= std::max<Real>(c.start, 0.0) && calculated <= c.end);
     }
+
+    // a non-integer 2q: the Gauss-Legendre reference is only approximate for the non-smooth
+    // integrand
+    CHECK_OIS_NAN_SAFE("non-integer 2q", backwardLookingVarianceTime(-0.25, 0.75, 0.75),
+                       integratedSquaredDamping(-0.25, 0.75, 0.75), 1e-7);
 
     // faster damping lowers the variance time
     Real previous = backwardLookingVarianceTime(0.5, 1.0, 0.25);
-    for (Real q : {0.5, 1.0, 2.0, 4.0}) {
+    for (Real q : std::vector<Real>{0.5, 1.0, 2.0, 4.0}) {
         Real current = backwardLookingVarianceTime(0.5, 1.0, q);
         BOOST_CHECK(current < previous);
         previous = current;
@@ -2993,8 +3089,9 @@ BOOST_AUTO_TEST_CASE(testBlackONPricerDampingExponent) {
     Time fixingStart = vars.vol->timeFromReference(fixingDates.front());
     Time fixingEnd = vars.vol->timeFromReference(fixingDates.back());
 
-    auto capletRate = [&](const ext::shared_ptr<BlackCompoundingOvernightIndexedCouponPricer>& pricer,
-                          Volatility& effectiveVol) {
+    auto capletRate =
+        [&](const ext::shared_ptr<BlackCompoundingOvernightIndexedCouponPricer>& pricer,
+            Volatility& effectiveVol) -> Rate {
         auto capped = vars.makeCoupon(start, end, cap, Null<Rate>());
         capped->setPricer(pricer);
         Rate rate = capped->rate();
@@ -3007,42 +3104,122 @@ BOOST_AUTO_TEST_CASE(testBlackONPricerDampingExponent) {
     Rate defaultRate = capletRate(defaultPricer, defaultVol);
 
     Rate previousRate = 0.0;
-    for (Real q : {0.5, 1.0, 2.0, 4.0}) {
-        auto pricer = ext::make_shared<BlackCompoundingOvernightIndexedCouponPricer>(vars.vol, false, q);
+    for (Real q : std::vector<Real>{0.5, 1.0, 2.0, 4.0}) {
+        auto pricer =
+            ext::make_shared<BlackCompoundingOvernightIndexedCouponPricer>(vars.vol, false, q);
         Volatility effectiveVol;
         Rate rate = capletRate(pricer, effectiveVol);
 
         Real varianceTime = integratedSquaredDamping(fixingStart, fixingEnd, q);
-        CHECK_OIS_COUPON_RESULT("effective caplet volatility", effectiveVol,
-                                sigma * std::sqrt(varianceTime / fixingEnd), 1e-12);
+        CHECK_OIS_NAN_SAFE("effective caplet volatility", effectiveVol,
+                           sigma * std::sqrt(varianceTime / fixingEnd), 1e-12);
 
         Real stdDev = sigma * std::sqrt(varianceTime);
         Real caplet = blackFormula(Option::Call, cap, forward, stdDev, 1.0, 0.0);
-        CHECK_OIS_COUPON_RESULT("capped rate", rate, forward - caplet, 1e-12);
+        CHECK_OIS_NAN_SAFE("capped rate", rate, forward - caplet, 1e-12);
 
         // less variance, cheaper caplet, higher capped rate
         BOOST_CHECK(rate > previousRate);
         previousRate = rate;
 
         if (q == 1.0) {
-            CHECK_OIS_COUPON_RESULT("default exponent", rate, defaultRate, 1e-14);
-            CHECK_OIS_COUPON_RESULT("default exponent volatility", effectiveVol, defaultVol, 1e-14);
+            CHECK_OIS_NAN_SAFE("default exponent", rate, defaultRate, 1e-14);
+            CHECK_OIS_NAN_SAFE("default exponent volatility", effectiveVol, defaultVol, 1e-14);
         }
     }
 
     // an effective volatility input is not damped, whatever the exponent
     Volatility effectiveVolA, effectiveVolB;
     Rate rateA = capletRate(
-        ext::make_shared<BlackCompoundingOvernightIndexedCouponPricer>(vars.vol, true, 1.0), effectiveVolA);
+        ext::make_shared<BlackCompoundingOvernightIndexedCouponPricer>(vars.vol, true, 1.0),
+        effectiveVolA);
     Rate rateB = capletRate(
-        ext::make_shared<BlackCompoundingOvernightIndexedCouponPricer>(vars.vol, true, 3.0), effectiveVolB);
-    CHECK_OIS_COUPON_RESULT("effective input, rate", rateA, rateB, 1e-14);
-    CHECK_OIS_COUPON_RESULT("effective input, volatility", effectiveVolA, sigma, 1e-12);
+        ext::make_shared<BlackCompoundingOvernightIndexedCouponPricer>(vars.vol, true, 3.0),
+        effectiveVolB);
+    CHECK_OIS_NAN_SAFE("effective input, rate", rateA, rateB, 1e-14);
+    CHECK_OIS_NAN_SAFE("effective input, volatility", effectiveVolA, sigma, 1e-12);
 
     BOOST_CHECK_THROW(BlackCompoundingOvernightIndexedCouponPricer(vars.vol, false, 0.0), Error);
     BOOST_CHECK_THROW(BlackCompoundingOvernightIndexedCouponPricer(vars.vol, false, -1.0), Error);
+
+    // the averaging pricer uses the linear damping
+    {
+        auto averaged = vars.makeCoupon(start, end, cap, Null<Rate>(), RateAveraging::Simple);
+        averaged->setPricer(vars.makeBlackPricer(RateAveraging::Simple, vars.vol));
+        Rate averagedRate = averaged->rate();
+        Rate averagedForward = vars.makeBaseCoupon(start, end, RateAveraging::Simple)->rate();
+        Real linear = integratedSquaredDamping(fixingStart, fixingEnd, 1.0);
+        CHECK_OIS_NAN_SAFE("averaging pricer, linear damping",
+                           averaged->effectiveCapletVolatility(),
+                           sigma * std::sqrt(linear / fixingEnd), 1e-12);
+        CHECK_OIS_NAN_SAFE("averaging pricer, capped rate", averagedRate,
+                           averagedForward - blackFormula(Option::Call, cap, averagedForward,
+                                                          sigma * std::sqrt(linear), 1.0, 0.0),
+                           1e-12);
+    }
+
+    // the exponent does not enter caps and floors applied to the daily rates
+    {
+        Rate dailyRates[2];
+        int i = 0;
+        for (Real q : std::vector<Real>{1.0, 3.0}) {
+            auto daily = ext::make_shared<CappedFlooredOvernightIndexedCoupon>(
+                vars.makeBaseCoupon(start, end), cap, Null<Rate>(), false, true);
+            daily->setPricer(
+                ext::make_shared<BlackCompoundingOvernightIndexedCouponPricer>(vars.vol, false, q));
+            dailyRates[i++] = daily->rate();
+        }
+        CHECK_OIS_NAN_SAFE("daily cap, independent of the exponent", dailyRates[0], dailyRates[1],
+                           1e-14);
+    }
+
+    // an accrual period that has already started: the damping starts at the first fixing, which
+    // lies in the past, so the variance time carries the elapsed part and the factor x^(2q) with x
+    // < 1
+    BlackONPricerVars startedVars(Date(1, August, 2035));
+    startedVars.linkVol(sigma);
+    startedVars.addFixings(Date(20, June, 2035), startedVars.today - 1);
+    auto startedBase = startedVars.makeBaseCoupon(start, end);
+    auto startedFixingDates = startedBase->fixingDates();
+    Time startedFixingStart = startedVars.vol->timeFromReference(startedFixingDates.front());
+    Time startedFixingEnd = startedVars.vol->timeFromReference(startedFixingDates.back());
+    BOOST_REQUIRE(startedFixingStart < 0.0);
+    for (Real q : std::vector<Real>{1.0, 2.0}) {
+        auto pricer = ext::make_shared<BlackCompoundingOvernightIndexedCouponPricer>(
+            startedVars.vol, false, q);
+        auto capped = startedVars.makeCoupon(start, end, cap, Null<Rate>());
+        capped->setPricer(pricer);
+        Rate startedRate = capped->rate();
+        Real varianceTime = integratedSquaredDamping(startedFixingStart, startedFixingEnd, q);
+        Rate startedForward = startedBase->rate();
+        CHECK_OIS_NAN_SAFE("capped rate, started period", startedRate,
+                           startedForward - blackFormula(Option::Call, cap, startedForward,
+                                                         sigma * std::sqrt(varianceTime), 1.0, 0.0),
+                           1e-12);
+        CHECK_OIS_NAN_SAFE("effective caplet volatility, started period",
+                           capped->effectiveCapletVolatility(),
+                           sigma * std::sqrt(varianceTime / startedFixingEnd), 1e-12);
+    }
+
+    // the averaging pricer on the started period: linear damping whatever the exponent
+    auto startedAveragedBase = startedVars.makeBaseCoupon(start, end, RateAveraging::Simple);
+    auto startedAveraged =
+        startedVars.makeCoupon(start, end, cap, Null<Rate>(), RateAveraging::Simple);
+    startedAveraged->setPricer(startedVars.makeBlackPricer(RateAveraging::Simple, startedVars.vol));
+    Rate startedAveragedRate = startedAveraged->rate();
+    Rate startedAveragedForward = startedAveragedBase->rate();
+    Real startedLinear = integratedSquaredDamping(startedFixingStart, startedFixingEnd, 1.0);
+    CHECK_OIS_NAN_SAFE("averaging pricer, capped rate, started period", startedAveragedRate,
+                       startedAveragedForward -
+                           blackFormula(Option::Call, cap, startedAveragedForward,
+                                        sigma * std::sqrt(startedLinear), 1.0, 0.0),
+                       1e-12);
+    CHECK_OIS_NAN_SAFE("averaging pricer, volatility, started period",
+                       startedAveraged->effectiveCapletVolatility(),
+                       sigma * std::sqrt(startedLinear / startedFixingEnd), 1e-12);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE_END()
+
