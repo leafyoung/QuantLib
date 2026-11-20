@@ -114,10 +114,11 @@ namespace {
                          Option::Type optionType,
                          Real strike,
                          Size steps,
-                         Date::serial_type days) {
+                         Date::serial_type days,
+                         Volatility vol = 0.25) {
         std::ostringstream out;
         out << "type " << type << ", barrier " << barrier << ", option " << optionType
-            << ", strike " << strike << ", steps " << steps << ", days " << days;
+            << ", strike " << strike << ", steps " << steps << ", days " << days << ", vol " << vol;
         return out.str();
     }
 
@@ -320,7 +321,8 @@ BOOST_AUTO_TEST_CASE(testAgainstMonteCarlo) {
     // The corrected price must lie within four standard errors of the simulation (fixed seed),
     // while the continuous price must lie more than ten standard errors away.  The cases are
     // down calls and up puts: reverse barriers (up calls, down puts) are markedly less accurate
-    // at coarse monitoring, increasingly so as the strike approaches the barrier.
+    // at coarse monitoring, increasingly so as the strike approaches the barrier, and regular
+    // barriers are approximate too at one or two monitoring dates.
     const Size paths = 200000;
     struct Case {
         Date::serial_type days;
@@ -406,7 +408,7 @@ BOOST_AUTO_TEST_CASE(testVolatilityAtStrike) {
         Handle<BlackVolTermStructure>(surface));
 
     // expiries on the one-year node and between the nodes, where the surface interpolates;
-    // beta is deliberately recomputed here rather than shared with the engine
+    // beta is restated here on purpose (independent of the engine's constant)
     constexpr double beta = 0.5825971579390106;
     const Date nodeExpiry = vars.expiry;
     for (Date expiry : {nodeExpiry, vars.today + 9 * Months, vars.today + 18 * Months}) {
@@ -538,8 +540,7 @@ BOOST_AUTO_TEST_CASE(testCoarseAndShortMonitoring) {
         vars.expiry = vars.today + c.days;
         vars.vol->setValue(c.vol);
         checkPrice(vars.discrete(c.type, c.barrier, c.optionType, c.steps), c.expected, 1.0e-8,
-                   describe(c.type, c.barrier, c.optionType, 100.0, c.steps, c.days) + ", vol " +
-                       std::to_string(c.vol));
+                   describe(c.type, c.barrier, c.optionType, 100.0, c.steps, c.days, c.vol));
     }
 }
 
@@ -634,6 +635,18 @@ BOOST_AUTO_TEST_CASE(testErrorMessages) {
     check(Barrier::DownOut, 90.0, 0.01, plain(Option::Call, 100.0), european(), rebateMessage);
     check(Barrier::DownOut, 90.0, 1.0e-9, plain(Option::Call, 100.0), european(), rebateMessage);
     check(Barrier::DownOut, 90.0, 1.0e-13, plain(Option::Call, 100.0), european(), rebateMessage);
+    // the rebate is rejected whatever the barrier, option type and branch (exact or shifted)
+    check(Barrier::UpOut, 120.0, 0.01, plain(Option::Call, 121.0), european(), rebateMessage);
+    check(Barrier::DownIn, 90.0, 0.01, plain(Option::Put, 89.0), european(), rebateMessage);
+    check(Barrier::UpIn, 120.0, 0.01, plain(Option::Call, 100.0), european(), rebateMessage);
+    check(Barrier::UpOut, 120.0, 0.01, plain(Option::Put, 100.0), european(), rebateMessage);
+    check(Barrier::DownIn, 90.0, 0.01, plain(Option::Call, 100.0), european(), rebateMessage);
+    check(Barrier::DownOut, 90.0, 0.01, plain(Option::Put, 100.0), european(), rebateMessage);
+    check(Barrier::UpIn, 120.0, 0.01, plain(Option::Call, 121.0), european(), rebateMessage);
+    check(Barrier::UpIn, 120.0, 0.01, plain(Option::Put, 100.0), european(), rebateMessage);
+    check(Barrier::UpOut, 120.0, 0.01, plain(Option::Call, 100.0), european(), rebateMessage);
+    check(Barrier::DownIn, 90.0, 0.01, plain(Option::Put, 100.0), european(), rebateMessage);
+    check(Barrier::DownOut, 90.0, 0.01, plain(Option::Put, 89.0), european(), rebateMessage);
     check(Barrier::DownOut, 90.0, 0.0, plain(Option::Call, 100.0), american(), exerciseMessage);
     check(Barrier::DownOut, 90.0, 0.0, digital, european(), "non-plain payoff given");
 
