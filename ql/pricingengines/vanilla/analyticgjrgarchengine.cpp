@@ -242,6 +242,7 @@ namespace QuantLib {
             ex3 = pow(T*r,3) - 1.5*T*T*r*r*sEh 
                 + 3*T*r*(SD1/4+SD2-SD3) + (ST2-ST1/8+3*ST3/4-3*ST4/2);
             SQ2 = 6*sEhe2h + (12*sEh1_2eh1_2eh + 3*sEh2);     
+            // as in Duan et al., SQ1, SQ3 and most terms of SQ4 and SQ5 are omitted (Sec. 2.3)
             SQ4 = 2*sEhhh + 2*sEhh2;
             SQ5 = 3*sEhh1_2eh + 3*sEh1_2ehh + 3*sEh3_2eh 
                 + 3*sEh1_2eh2 + sEh3_2e3h;
