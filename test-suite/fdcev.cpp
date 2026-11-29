@@ -652,8 +652,8 @@ BOOST_AUTO_TEST_CASE(testCevEffectiveTimeWithNonzeroStart) {
                    longExpected, 1e-3);
 }
 
-BOOST_AUTO_TEST_CASE(testCevEnginesReactToRateCurve) {
-    BOOST_TEST_MESSAGE("Testing that the CEV engines follow the rate curve...");
+BOOST_AUTO_TEST_CASE(testDriftedCevReactsToRateCurve) {
+    BOOST_TEST_MESSAGE("Testing that the drifted CEV engine follows the rate curve...");
 
     const Date today = Date(22, February, 2018);
     const DayCounter dc = Actual365Fixed();
@@ -667,31 +667,26 @@ BOOST_AUTO_TEST_CASE(testCevEnginesReactToRateCurve) {
         ext::make_shared<PlainVanillaPayoff>(Option::Call, 100.0),
         ext::make_shared<EuropeanExercise>(today + Period(12, Months)));
 
-    const std::vector<ext::shared_ptr<PricingEngine>> engines = {
-        ext::make_shared<AnalyticDriftedCEVEngine>(100.0, 0.30, 0.8, rTS)
-    };
+    option.setPricingEngine(
+        ext::make_shared<AnalyticDriftedCEVEngine>(100.0, 0.30, 0.8, rTS));
 
-    for (const auto& engine : engines) {
-        option.setPricingEngine(engine);
-        const Real before = option.NPV();
-        quote->setValue(0.06);
-        const Real after = option.NPV();
-        quote->setValue(0.01);
+    const Real before = option.NPV();
+    quote->setValue(0.06);
+    const Real after = option.NPV();
 
-        // a higher rate raises the call price of the drifted asset by
-        // several units here; a stale cached value would not move
-        if (after - before < 1.0) {
-            BOOST_ERROR("the price did not follow the rate curve"
-                        << "\n    at 1% : " << before
-                        << "\n    at 6% : " << after);
-        }
+    // a higher rate raises the call price of the drifted asset by
+    // several units here; a stale cached value would not move
+    if (after - before < 1.0) {
+        BOOST_ERROR("the price did not follow the rate curve"
+                    << "\n    at 1% : " << before
+                    << "\n    at 6% : " << after);
     }
 }
 
-BOOST_AUTO_TEST_CASE(testCevEnginesRejectNonVanillaPayoffs) {
-    BOOST_TEST_MESSAGE("Testing that the CEV engines reject non-vanilla payoffs...");
+BOOST_AUTO_TEST_CASE(testDriftedCevRejectsNonVanillaPayoffs) {
+    BOOST_TEST_MESSAGE("Testing that the drifted CEV engine rejects non-vanilla payoffs...");
 
-    // the boundary and closed-form values are vanilla prices, so a
+    // the closed-form values are vanilla prices, so a
     // digital payoff would be priced silently wrong
     const Date today = Date(22, February, 2018);
     const DayCounter dc = Actual365Fixed();
@@ -723,12 +718,12 @@ BOOST_AUTO_TEST_CASE(testDriftedAnalyticEngineRejectsAmericanExercise) {
     BOOST_CHECK_THROW(option.NPV(), Error);
 }
 
-BOOST_AUTO_TEST_CASE(testDriftedEnginesAtZeroRate) {
+BOOST_AUTO_TEST_CASE(testDriftedCevAtZeroRate) {
     BOOST_TEST_MESSAGE(
-        "Testing the drifted CEV engines against the forward engines at zero rates...");
+        "Testing the drifted CEV engine against the forward engine at zero rates...");
 
-    // the forward engines price a driftless forward and discount it; the
-    // drifted engines price an asset with drift given by the curve. The two
+    // the forward engine prices a driftless forward and discount it; the
+    // drifted engine prices an asset with drift given by the curve. The two
     // conventions coincide at zero rates and differ at positive rates.
     const Date today = Date(22, February, 2018);
     const DayCounter dc = Actual365Fixed();
