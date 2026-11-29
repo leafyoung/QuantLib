@@ -35,7 +35,7 @@ namespace QuantLib {
         /*! Width of the neighbourhood of \f$ \beta = 1 \f$ inside which the
             engines price with the Black-Scholes limit, with the local
             lognormal volatility \f$ \alpha f^{\beta-1} \f$ taken at the
-            geometric mean of the spot and the strike. The closed form
+            geometric mean of the spot and the discounted strike. The closed form
             degenerates there (infinite degrees of freedom).
         */
         constexpr double cevBlackLimitBandWidth = 1e-4;
