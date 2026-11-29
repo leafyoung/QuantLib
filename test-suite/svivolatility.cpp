@@ -82,6 +82,9 @@ BOOST_AUTO_TEST_CASE(testSviRightWingSlope) {
         {1.0, 0.0, true},   // slope 1
         {1.5, 0.0, true},   // slope 1.5
         {1.0, 0.5, true},   // slope 1.5
+        {1.0, 0.99, true},  // slope 1.99, left slope 0.01
+        {1.25, 0.6, false}, // slope exactly 2, left slope 0.5
+        {1.2, 0.8, false},  // slope 2.16, left slope 0.24
         {1.0, -0.7, true},  // right slope 0.3, left slope 1.7
         {2.5, -0.7, false}, // right slope 0.75, left slope 4.25
         {2.0, 0.0, false},  // slope 2: the call price does not vanish
@@ -319,12 +322,12 @@ BOOST_AUTO_TEST_CASE(testSviInterpolationLeftWingSlope) {
                                   << fit.b() * (1.0 + fit.rho()) << " is not below 2");
     };
 
-    SviInterpolation free(strikes.begin(), strikes.end(), vols.begin(), tte, forward,
+    SviInterpolation freeFit(strikes.begin(), strikes.end(), vols.begin(), tte, forward,
                           Null<Real>(), Null<Real>(), Null<Real>(), Null<Real>(),
                           Null<Real>(), false, false, false, false, false, true);
-    free.update();
-    QL_CHECK_SMALL(free.rmsError(), 1.0e-4);
-    checkSlopes(free, "free");
+    freeFit.update();
+    QL_CHECK_SMALL(freeFit.rmsError(), 1.0e-4);
+    checkSlopes(freeFit, "free");
 
     SviInterpolation fixedRho(strikes.begin(), strikes.end(), vols.begin(), tte, forward,
                               Null<Real>(), Null<Real>(), Null<Real>(), -0.6, Null<Real>(),
