@@ -1489,7 +1489,6 @@ BOOST_AUTO_TEST_CASE(testDriftedCevClosedFormFailureAwayFromBlackLimit) {
     option.setPricingEngine(ext::make_shared<AnalyticDriftedCEVEngine>(
         f0, alpha, 0.9998, rTS));
     BOOST_CHECK(std::isfinite(option.NPV()));
-
 }
 
 BOOST_AUTO_TEST_SUITE_END()
