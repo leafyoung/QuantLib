@@ -126,10 +126,8 @@ struct SviSpecs {
         x[2] = std::sqrt(y[2] - eps1());
         if (paramIsFixed[1] && !paramIsFixed[3]) {
             const Real halfWidth = sviRhoHalfWidth(y[1]);
-            x[3] = halfWidth > 0.0
-                       ? Real(std::asin(std::max<Real>(
-                             -1.0, std::min<Real>(1.0, y[3] / (halfWidth * eps2())))))
-                       : Real(0.0);
+            x[3] = std::asin(
+                std::max<Real>(-1.0, std::min<Real>(1.0, y[3] / (halfWidth * eps2()))));
         } else {
             x[3] = std::asin(y[3] / eps2());
         }
