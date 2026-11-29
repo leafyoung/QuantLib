@@ -373,10 +373,10 @@ BOOST_AUTO_TEST_CASE(testSviInterpolationLeftWingSlope) {
         }
     }
     // The same with b fixed: rho is drawn over the interval admitted for that b.
-    for (Real fixedB : std::vector<Real>{0.5, 1.5, 1.9}) {
+    for (Real bFix : std::vector<Real>{0.5, 1.5, 1.9}) {
         const std::vector<bool> bFixed = {false, true, false, false, false};
         for (Real rhoDraw : std::vector<Real>{0.0, 0.3, 0.5, 0.7, 1.0}) {
-            Array values = {0.0, fixedB, 0.0, 0.0, 0.0};
+            Array values = {0.0, bFix, 0.0, 0.0, 0.0};
             const std::vector<Real> seq = {0.5, rhoDraw, 0.5, 0.5};
             specs.guess(values, bFixed, forward, tte, seq, std::vector<Real>());
             BOOST_CHECK_NO_THROW(detail::checkSviParameters(values[0], values[1], values[2],
@@ -442,7 +442,7 @@ BOOST_AUTO_TEST_CASE(testSviTransformationRange) {
 
     // The default rho lies inside the interval admitted for a fixed b, and equals -0.4 when
     // that is well inside it.
-    for (Real fixedB : std::vector<Real>{0.9, 1.5, 1.9}) {
+    for (Real fixedB : std::vector<Real>{0.0, 0.9, 1.5, 1.9}) {
         std::vector<Real> seedParams = {Null<Real>(), fixedB, Null<Real>(), Null<Real>(),
                                         Null<Real>()};
         std::vector<bool> seedFixed = {false, true, false, false, false};
@@ -453,6 +453,14 @@ BOOST_AUTO_TEST_CASE(testSviTransformationRange) {
         // the default is -0.4 unless the interval for b only reaches half way to it
         const Real reach = std::min<Real>(1.0, 2.0 / fixedB - 1.0);
         QL_CHECK_CLOSE(seedParams[3], std::max<Real>(-0.4, -0.5 * reach), 1.0e-12);
+    }
+
+    // With b free the default rho is -0.4.
+    {
+        std::vector<Real> seedParams(5, Null<Real>());
+        std::vector<bool> noneFixed(5, false);
+        specs.defaultValues(seedParams, noneFixed, forward, tte, std::vector<Real>());
+        QL_CHECK_CLOSE(seedParams[3], -0.4, 1.0e-12);
     }
 
     // The default seed for b keeps both wing slopes at most 1.
