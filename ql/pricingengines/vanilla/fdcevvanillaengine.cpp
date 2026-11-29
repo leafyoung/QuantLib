@@ -22,6 +22,7 @@
 */
 
 #include <ql/exercise.hpp>
+#include <ql/instruments/payoffs.hpp>
 #include <ql/methods/finitedifferences/meshers/concentrating1dmesher.hpp>
 #include <ql/methods/finitedifferences/meshers/fdmcev1dmesher.hpp>
 #include <ql/methods/finitedifferences/meshers/fdmmeshercomposite.hpp>
@@ -32,9 +33,12 @@
 #include <ql/methods/finitedifferences/utilities/fdmdiscountdirichletboundary.hpp>
 #include <ql/methods/finitedifferences/utilities/fdminnervaluecalculator.hpp>
 #include <ql/methods/finitedifferences/utilities/fdmtimedepdirichletboundary.hpp>
+#include <ql/pricingengines/blackformula.hpp>
 #include <ql/pricingengines/vanilla/analyticcevengine.hpp>
 #include <ql/pricingengines/vanilla/fdcevvanillaengine.hpp>
 #include <ql/termstructures/yieldtermstructure.hpp>
+#include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace QuantLib {
@@ -154,6 +158,196 @@ namespace QuantLib {
                mesher, discountCurve_.currentLink(), f0_, alpha_, beta_, 0);
 
         const auto solver =
+            ext::make_shared<Fdm1DimSolver>(solverDesc, schemeDesc_, op);
+
+        results_.value = solver->interpolateAt(f0_);
+        results_.delta = solver->derivativeX(f0_);
+        results_.gamma = solver->derivativeXX(f0_);
+        results_.theta = solver->thetaAt(f0_);
+    }
+
+    namespace {
+        class DriftedPriceAtBoundary {
+          public:
+            DriftedPriceAtBoundary(Time maturityTime,
+                                   ext::shared_ptr<StrikedTypePayoff> payoff,
+                                   ext::shared_ptr<YieldTermStructure> rTS,
+                                   Real boundary, Real alpha, Real beta)
+            : maturityTime_(maturityTime), payoff_(std::move(payoff)),
+              rTS_(std::move(rTS)),
+              calculator_(boundary, 1.0, beta),
+              boundary_(boundary), alpha_(alpha), beta_(beta) {}
+
+            Real operator()(Real rollbackTime) const {
+                // the rollback destination is strictly below the maturity,
+                // so the evaluation window has positive length and stays
+                // within the curve's range. A window shorter than about a
+                // day is replaced by one of that length: the noncentral
+                // chi-squared evaluation fails for very short windows,
+                // and the boundary value hardly changes over them, except at
+                // the upper bound of a beta > 1 call, where the bias is
+                // about 6e-4 of the price (beta 2.5, vol 60%).
+                const Time t = std::min<Real>(
+                    rollbackTime,
+                    maturityTime_ - std::min<Real>(1.0/365.0, 0.5*maturityTime_));
+                const DiscountFactor df =
+                    rTS_->discount(maturityTime_) / rTS_->discount(t);
+
+                if (std::fabs(beta_ - 1.0) < detail::cevBlackLimitBandWidth) {
+                    // the CEV price converges to its Black-Scholes limit as
+                    // beta approaches one; see AnalyticDriftedCEVEngine
+                    return localBlackValue(df, t);
+                }
+
+                if (!closedFormFails_) {
+                    try {
+                        // drift-removed unit volatility process, see
+                        // cevEffectiveTime
+                        return calculator_.value(
+                            payoff_->optionType(),
+                            payoff_->strike()*df,
+                            detail::cevEffectiveTime(alpha_, beta_, *rTS_, t,
+                                                     maturityTime_));
+                    } catch (const Error&) {
+                        throw;
+                    } catch (const std::exception&) {
+                        // the noncentral chi-squared evaluation fails for
+                        // beta close to one far from the money. Retrying at
+                        // every time step costs seconds and the fallback is
+                        // accurate there, so stop retrying; failure is not
+                        // monotone in the window, which costs at most about
+                        // 2e-4 in price
+                        closedFormFails_ = true;
+                    }
+                }
+                return localBlackValue(df, t);
+            }
+
+          private:
+            // Black-Scholes value at the local lognormal volatility of the
+            // CEV process at the boundary
+            Real localBlackValue(DiscountFactor df, Time t) const {
+                const Real effectiveTime =
+                    detail::cevEffectiveTime(alpha_, beta_, *rTS_, t, maturityTime_);
+                return blackFormula(
+                    payoff_->optionType(), payoff_->strike(),
+                    boundary_/df,
+                    std::pow(boundary_, beta_ - 1.0)*std::sqrt(effectiveTime),
+                    df);
+            }
+
+            const Time maturityTime_;
+            const ext::shared_ptr<StrikedTypePayoff> payoff_;
+            const ext::shared_ptr<YieldTermStructure> rTS_;
+            const CEVCalculator calculator_;
+            const Real boundary_, alpha_, beta_;
+            // set once the closed form has failed
+            mutable bool closedFormFails_ = false;
+        };
+    }
+
+    FdDriftedCEVVanillaEngine::FdDriftedCEVVanillaEngine(Real f0,
+                                                         Real alpha,
+                                                         Real beta,
+                                                         Handle<YieldTermStructure> discountCurve,
+                                                         Size tGrid,
+                                                         Size xGrid,
+                                                         Size dampingSteps,
+                                                         Real scalingFactor,
+                                                         Real eps,
+                                                         const FdmSchemeDesc& schemeDesc)
+    : f0_(f0), alpha_(alpha), beta_(beta), discountCurve_(std::move(discountCurve)), tGrid_(tGrid),
+      xGrid_(xGrid), dampingSteps_(dampingSteps), scalingFactor_(scalingFactor), eps_(eps),
+      schemeDesc_(schemeDesc) {
+        registerWith(discountCurve_);
+    }
+
+    void FdDriftedCEVVanillaEngine::calculate() const {
+
+        // 1. Mesher
+        const ext::shared_ptr<StrikedTypePayoff> payoff =
+            ext::dynamic_pointer_cast<PlainVanillaPayoff>(arguments_.payoff);
+        QL_REQUIRE(payoff, "only plain vanilla payoffs are supported");
+
+        const ext::shared_ptr<YieldTermStructure> rTS =
+            discountCurve_.currentLink();
+
+        const DayCounter dc = rTS->dayCounter();
+
+        const Date referenceDate = rTS->referenceDate();
+        const Date maturityDate = arguments_.exercise->lastDate();
+        const Time maturityTime = dc.yearFraction(referenceDate, maturityDate);
+
+        QL_REQUIRE(maturityTime > 0.0,
+                   "the option matures at or before the discount curve's "
+                   "reference date");
+
+        const ext::shared_ptr<Fdm1dMesher> cevMesher =
+            ext::make_shared<FdmCEV1dMesher>(
+                xGrid_,
+                f0_, alpha_, beta_,
+                maturityTime, eps_, scalingFactor_,
+                std::make_pair(payoff->strike(), 0.1));
+
+        const Real lowerBound = cevMesher->locations().front();
+        const Real upperBound = cevMesher->locations().back();
+
+        const ext::shared_ptr<FdmMesher> mesher =
+           ext::make_shared<FdmMesherComposite>(cevMesher);
+
+        // 2. Calculator
+        const ext::shared_ptr<FdmInnerValueCalculator> calculator =
+            ext::make_shared<FdmCellAveragingInnerValue>(payoff, mesher, 0);
+
+        // 3. Step conditions
+        const ext::shared_ptr<FdmStepConditionComposite> conditions =
+            FdmStepConditionComposite::vanillaComposite(
+                DividendSchedule(), arguments_.exercise,
+                mesher, calculator,
+                referenceDate, dc);
+
+        // 4. Boundary conditions
+        FdmBoundaryConditionSet boundaries;
+
+        const DriftedPriceAtBoundary upperBoundPrice(
+            maturityTime, payoff, rTS, upperBound, alpha_, beta_);
+
+        boundaries.push_back(ext::make_shared<FdmTimeDepDirichletBoundary>(
+            mesher, std::function<Real (Real)>(upperBoundPrice),
+            0, FdmTimeDepDirichletBoundary::Upper));
+
+        if (lowerBound > 0.0) {
+            // the asset has drift, so the value at the lower bound is the
+            // drifted CEV price there, as at the upper bound
+            const DriftedPriceAtBoundary lowerBoundPrice(
+                maturityTime, payoff, rTS, lowerBound, alpha_, beta_);
+
+            boundaries.push_back(
+                ext::make_shared<FdmTimeDepDirichletBoundary>(
+                    mesher, std::function<Real (Real)>(lowerBoundPrice),
+                    0, FdmTimeDepDirichletBoundary::Lower));
+        }
+        else if (beta_ < 1.0) {
+            // the mesh reaches zero, which is absorbing for beta < 1
+            const Real terminalCashFlow = (*payoff)(lowerBound);
+
+            boundaries.push_back(
+                ext::make_shared<FdmDiscountDirichletBoundary>(
+                    mesher, rTS, maturityTime, terminalCashFlow,
+                    0, FdmTimeDepDirichletBoundary::Lower));
+        }
+
+        // 5. Solver
+        const FdmSolverDesc solverDesc = {
+            mesher, boundaries, conditions,
+            calculator, maturityTime, tGrid_, dampingSteps_
+        };
+
+        const ext::shared_ptr<FdmLinearOpComposite> op =
+            ext::make_shared<FdmDriftedCEVOp>(
+               mesher, discountCurve_.currentLink(), f0_, alpha_, beta_, 0);
+
+        const ext::shared_ptr<Fdm1DimSolver> solver =
             ext::make_shared<Fdm1DimSolver>(solverDesc, schemeDesc_, op);
 
         results_.value = solver->interpolateAt(f0_);
