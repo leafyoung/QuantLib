@@ -292,7 +292,7 @@ BOOST_AUTO_TEST_CASE(testAnalyticCevPutCallParity) {
 
 BOOST_AUTO_TEST_CASE(testAnalyticCevBlackLimit) {
     BOOST_TEST_MESSAGE(
-        "Testing the Black limit of the analytic CEV engine at beta=1...");
+        "Testing the Black limit of the drifted analytic CEV engine at beta=1...");
 
     const Date today = Date(22, February, 2018);
     const DayCounter dc = Actual365Fixed();
@@ -579,7 +579,7 @@ BOOST_AUTO_TEST_CASE(testAnalyticCevKnownValues) {
     }
 }
 
-BOOST_AUTO_TEST_CASE(testFdmCevPiecewiseRateCurve) {
+BOOST_AUTO_TEST_CASE(testFdmDriftedCevPiecewiseRateCurve) {
     BOOST_TEST_MESSAGE(
         "Testing the FDM CEV engine on a rate curve ending at maturity...");
 
@@ -630,7 +630,7 @@ BOOST_AUTO_TEST_CASE(testFdmCevPiecewiseRateCurve) {
 }
 
 BOOST_AUTO_TEST_CASE(testAnalyticCevExpiredOption) {
-    BOOST_TEST_MESSAGE("Testing the analytic CEV engine on an expired "
+    BOOST_TEST_MESSAGE("Testing the drifted analytic CEV engine on an expired "
         "option...");
 
     const Date today = Date(22, February, 2018);
@@ -735,7 +735,7 @@ BOOST_AUTO_TEST_CASE(testCevEffectiveTimeWithNonzeroStart) {
                    longExpected, 1e-3);
 }
 
-BOOST_AUTO_TEST_CASE(testCevEnginesReactToRateCurve) {
+BOOST_AUTO_TEST_CASE(testDriftedCevReactsToRateCurve) {
     BOOST_TEST_MESSAGE("Testing that the CEV engines follow the rate curve...");
 
     const Date today = Date(22, February, 2018);
@@ -773,8 +773,8 @@ BOOST_AUTO_TEST_CASE(testCevEnginesReactToRateCurve) {
     }
 }
 
-BOOST_AUTO_TEST_CASE(testFdmCevBlackBandBoundary) {
-    BOOST_TEST_MESSAGE("Testing the FDM CEV boundary inside the Black band...");
+BOOST_AUTO_TEST_CASE(testFdmDriftedCevBlackBandBoundary) {
+    BOOST_TEST_MESSAGE("Testing the drifted FDM CEV boundary inside the Black band...");
 
     // A wide mesh (large eps) puts the upper Dirichlet boundary close
     // enough to the spot for its value to matter. Just inside the Black
@@ -814,8 +814,8 @@ BOOST_AUTO_TEST_CASE(testFdmCevBlackBandBoundary) {
     }
 }
 
-BOOST_AUTO_TEST_CASE(testFdmCevNearBlackLimitAwayFromTheMoney) {
-    BOOST_TEST_MESSAGE("Testing the FDM CEV engine near beta = 1 away from the money...");
+BOOST_AUTO_TEST_CASE(testFdmDriftedCevNearBlackLimitAwayFromTheMoney) {
+    BOOST_TEST_MESSAGE("Testing the drifted FDM CEV engine near beta = 1 away from the money...");
 
     // Close to beta = 1 the noncentral chi-squared evaluation at a
     // far-from-the-money boundary can fail. The engine must still price,
@@ -830,26 +830,26 @@ BOOST_AUTO_TEST_CASE(testFdmCevNearBlackLimitAwayFromTheMoney) {
         ext::make_shared<EuropeanExercise>(today + Period(12, Months));
 
     for (Real beta : std::vector<Real>{0.999, 1.001}) {
-        for (Real strike : std::vector<Real>{130.0}) {
-            for (Option::Type type : {Option::Call, Option::Put}) {
-                VanillaOption fd(
-                    ext::make_shared<PlainVanillaPayoff>(type, strike), exercise);
-                fd.setPricingEngine(ext::make_shared<FdDriftedCEVVanillaEngine>(
-                    f0, alpha, beta, rTS, 200, 400));
-                VanillaOption analytic(
-                    ext::make_shared<PlainVanillaPayoff>(type, strike), exercise);
-                analytic.setPricingEngine(ext::make_shared<AnalyticDriftedCEVEngine>(
-                    f0, alpha, beta, rTS));
-                const Real expected = analytic.NPV();
-                QL_CHECK_CLOSE(fd.NPV(), expected, 2.0);
-                QL_CHECK_SMALL(fd.NPV() - expected, 5e-3);
-            }
+        const Real strike = 130.0;
+        for (Option::Type type : {Option::Call, Option::Put}) {
+            VanillaOption fd(
+                ext::make_shared<PlainVanillaPayoff>(type, strike), exercise);
+            fd.setPricingEngine(ext::make_shared<FdDriftedCEVVanillaEngine>(
+                f0, alpha, beta, rTS, 200, 400));
+            VanillaOption analytic(
+                ext::make_shared<PlainVanillaPayoff>(type, strike), exercise);
+            analytic.setPricingEngine(ext::make_shared<AnalyticDriftedCEVEngine>(
+                f0, alpha, beta, rTS));
+            const Real expected = analytic.NPV();
+            QL_CHECK_CLOSE(fd.NPV(), expected, 2.0);
+            QL_CHECK_SMALL(fd.NPV() - expected, 5e-3);
         }
     }
 }
 
-BOOST_AUTO_TEST_CASE(testFdmCevBoundaryFallbackValue) {
-    BOOST_TEST_MESSAGE("Testing the FDM CEV boundary value near beta = 1 on a wide mesh...");
+BOOST_AUTO_TEST_CASE(testFdmDriftedCevBoundaryFallbackValue) {
+    BOOST_TEST_MESSAGE(
+        "Testing the drifted FDM CEV boundary value near beta = 1 on a wide mesh...");
 
     // A wide mesh (eps = 0.2) makes the boundary values material. For these
     // inputs the noncentral chi-squared evaluation fails at both boundaries,
@@ -862,25 +862,24 @@ BOOST_AUTO_TEST_CASE(testFdmCevBoundaryFallbackValue) {
     const ext::shared_ptr<Exercise> exercise =
         ext::make_shared<EuropeanExercise>(today + 30);
 
-    for (Real beta : std::vector<Real>{0.9998}) {
-        for (Rate rate : std::vector<Rate>{-0.02, 0.05}) {
-            for (Option::Type type : {Option::Call, Option::Put}) {
-                const Handle<YieldTermStructure> rTS(flatRate(today, rate, dc));
-                const Real alpha = vol*std::pow(f0, 1.0-beta);
-                VanillaOption option(
-                    ext::make_shared<PlainVanillaPayoff>(type, strike), exercise);
-                option.setPricingEngine(ext::make_shared<AnalyticDriftedCEVEngine>(
-                    f0, alpha, beta, rTS));
-                const Real expected = option.NPV();
-                option.setPricingEngine(ext::make_shared<FdDriftedCEVVanillaEngine>(
-                    f0, alpha, beta, rTS, 50, 400, 2, 1.0, 0.2));
-                QL_CHECK_SMALL(option.NPV() - expected, 2e-3);
-            }
+    const Real beta = 0.9998;
+    for (Rate rate : std::vector<Rate>{-0.02, 0.05}) {
+        for (Option::Type type : {Option::Call, Option::Put}) {
+            const Handle<YieldTermStructure> rTS(flatRate(today, rate, dc));
+            const Real alpha = vol*std::pow(f0, 1.0-beta);
+            VanillaOption option(
+                ext::make_shared<PlainVanillaPayoff>(type, strike), exercise);
+            option.setPricingEngine(ext::make_shared<AnalyticDriftedCEVEngine>(
+                f0, alpha, beta, rTS));
+            const Real expected = option.NPV();
+            option.setPricingEngine(ext::make_shared<FdDriftedCEVVanillaEngine>(
+                f0, alpha, beta, rTS, 50, 400, 2, 1.0, 0.2));
+            QL_CHECK_SMALL(option.NPV() - expected, 2e-3);
         }
     }
 }
 
-BOOST_AUTO_TEST_CASE(testCevEnginesRejectNonVanillaPayoffs) {
+BOOST_AUTO_TEST_CASE(testDriftedCevRejectsNonVanillaPayoffs) {
     BOOST_TEST_MESSAGE("Testing that the CEV engines reject non-vanilla payoffs...");
 
     // the boundary and closed-form values are vanilla prices, so a
@@ -955,8 +954,8 @@ BOOST_AUTO_TEST_CASE(testFdmDriftedCevEngineArguments) {
     BOOST_TEST_MESSAGE("Testing the mesh and scheme arguments of the drifted FDM CEV engine...");
 
     // each of the mesh width, the scaling factor and the scheme moves the
-    // price by more than the thresholds below (about 2e-3, 9e-4 and 3e-2),
-    // so the arguments must reach the solver
+    // price by about 2e-3, 9e-4 and 3e-2; the checks below use smaller
+    // margins, so the arguments must reach the solver
     const Date today = Date(22, February, 2018);
     const DayCounter dc = Actual365Fixed();
     Settings::instance().evaluationDate() = today;
@@ -1047,7 +1046,8 @@ BOOST_AUTO_TEST_CASE(testFdmDriftedCevAmericanPut) {
     american.setPricingEngine(engine);
 
     BOOST_CHECK_GT(american.NPV() - european.NPV(), 1.0);
-    BOOST_CHECK_GE(american.NPV(), strike - f0);
+    // regression value of this engine
+    QL_CHECK_SMALL(american.NPV() - 14.1525, 1e-2);
 }
 
 BOOST_AUTO_TEST_CASE(testDriftedEnginesWithLaterReferenceDate) {
@@ -1078,7 +1078,7 @@ BOOST_AUTO_TEST_CASE(testDriftedEnginesWithLaterReferenceDate) {
     }
 }
 
-BOOST_AUTO_TEST_CASE(testDriftedEnginesAtZeroRate) {
+BOOST_AUTO_TEST_CASE(testDriftedCevAtZeroRate) {
     BOOST_TEST_MESSAGE(
         "Testing the drifted CEV engines against the forward engines at zero rates...");
 
@@ -1089,6 +1089,7 @@ BOOST_AUTO_TEST_CASE(testDriftedEnginesAtZeroRate) {
     const DayCounter dc = Actual365Fixed();
     Settings::instance().evaluationDate() = today;
 
+    // local volatility 0.30 at f0 = 100 for beta = 0.8
     const Real f0 = 100.0, alpha = 0.30*std::pow(100.0, 0.2);
     const ext::shared_ptr<Exercise> exercise =
         ext::make_shared<EuropeanExercise>(today + Period(12, Months));
@@ -1120,8 +1121,8 @@ BOOST_AUTO_TEST_CASE(testDriftedEnginesAtZeroRate) {
     BOOST_CHECK_GT(option.NPV() - forward, 1.0);
 }
 
-BOOST_AUTO_TEST_CASE(testFdmCevOpDirection) {
-    BOOST_TEST_MESSAGE("Testing the FDM CEV operator on a non-zero direction...");
+BOOST_AUTO_TEST_CASE(testFdmDriftedCevOpDirection) {
+    BOOST_TEST_MESSAGE("Testing the drifted FDM CEV operator on a non-zero direction...");
 
     // On a two-dimensional mesh whose second axis is the CEV axis, the
     // operator acting along that axis must reproduce the one-dimensional
@@ -1198,8 +1199,8 @@ BOOST_AUTO_TEST_CASE(testFdmCevOpDirection) {
     }
 }
 
-BOOST_AUTO_TEST_CASE(testFdmCevOneDayOption) {
-    BOOST_TEST_MESSAGE("Testing the FDM CEV engine for a one-day option...");
+BOOST_AUTO_TEST_CASE(testFdmDriftedCevOneDayOption) {
+    BOOST_TEST_MESSAGE("Testing the drifted FDM CEV engine for a one-day option...");
 
     // A one-day maturity is shorter than the window floor of the boundary
     // evaluation; with a year fraction that differs from the calendar
@@ -1226,6 +1227,30 @@ BOOST_AUTO_TEST_CASE(testFdmCevOneDayOption) {
         BOOST_CHECK_NO_THROW(pde = option.NPV());
         QL_CHECK_SMALL(pde - analytic, 1e-2);
     }
+}
+
+BOOST_AUTO_TEST_CASE(testDriftedCevOnKinkedCurve) {
+    BOOST_TEST_MESSAGE("Testing the drifted analytic CEV engine on a curve with a kink...");
+
+    // reference value from an independent evaluation of the closed form
+    // with the effective time integrated piecewise over the two forward
+    // rate segments
+    const Date today = Date(22, February, 2018);
+    const DayCounter dc = Actual365Fixed();
+    Settings::instance().evaluationDate() = today;
+
+    const std::vector<Date> dates = {today, today + Period(6, Months), today + Period(24, Months)};
+    const std::vector<DiscountFactor> discounts = {1.0, std::exp(-0.005), std::exp(-0.185)};
+    const Handle<YieldTermStructure> rTS(
+        ext::make_shared<DiscountCurve>(dates, discounts, dc));
+
+    VanillaOption option(
+        ext::make_shared<PlainVanillaPayoff>(Option::Call, 90.0),
+        ext::make_shared<EuropeanExercise>(today + 547));
+    option.setPricingEngine(
+        ext::make_shared<AnalyticDriftedCEVEngine>(100.0, 3.0, 0.5, rTS));
+
+    QL_CHECK_SMALL(option.NPV() - 26.204519, 1e-4);
 }
 
 BOOST_AUTO_TEST_CASE(testAnalyticCevEngineBetaOne) {
@@ -1325,8 +1350,8 @@ BOOST_AUTO_TEST_CASE(testCevBlackBandWidth) {
     BOOST_CHECK_GT(std::fabs(option.NPV() - localBlack), 5e-5);
 }
 
-BOOST_AUTO_TEST_CASE(testFdmCevBetaAboveOne) {
-    BOOST_TEST_MESSAGE("Testing the FDM CEV engine for beta above one...");
+BOOST_AUTO_TEST_CASE(testFdmDriftedCevBetaAboveOne) {
+    BOOST_TEST_MESSAGE("Testing the drifted FDM CEV engine for beta above one...");
 
     const Date today = Date(22, February, 2018);
     const DayCounter dc = Actual365Fixed();
@@ -1360,9 +1385,9 @@ BOOST_AUTO_TEST_CASE(testFdmCevBetaAboveOne) {
     }
 }
 
-BOOST_AUTO_TEST_CASE(testFdmCevDriftStability) {
+BOOST_AUTO_TEST_CASE(testFdmDriftedCevDriftStability) {
     BOOST_TEST_MESSAGE(
-        "Testing the FDM CEV engine on long maturities and low volatilities "
+        "Testing the drifted FDM CEV engine on long maturities and low volatilities "
         "with a nonzero rate...");
 
     // Regression test: the drift term must not destabilize the default

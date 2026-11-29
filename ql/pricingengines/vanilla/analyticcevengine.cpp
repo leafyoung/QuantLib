@@ -129,7 +129,6 @@ namespace QuantLib {
             * discountCurve_->discount(exerciseDate);
     }
 
-
     Time detail::cevEffectiveTime(
         Real alpha, Real beta,
         const YieldTermStructure& discountCurve,
@@ -145,8 +144,8 @@ namespace QuantLib {
         // piecewise smooth otherwise; one 64 point Gauss-Legendre rule per
         // year of the interval resolves it to about 3e-5 relative at a curve
         // kink for forward rate jumps up to 20%, and to about 1e-4 for a
-        // jump of 100%. The rule is built once: the FDM boundary evaluates
-        // this at every time step.
+        // jump of 100%. The rule is built once because this function may
+        // be called many times.
         static const GaussLegendreIntegration quadrature(64);
         const Size panels = std::max<Size>(1, Size(std::ceil(end-start)));
         const Time halfLength = 0.5*(end-start)/Real(panels);
