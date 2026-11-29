@@ -30,6 +30,18 @@
 
 namespace QuantLib {
 
+    namespace detail {
+
+        /*! Width of the neighbourhood of \f$ \beta = 1 \f$ inside which the
+            engines price with the Black-Scholes limit, with the local
+            lognormal volatility \f$ \alpha f^{\beta-1} \f$ taken at the
+            geometric mean of the spot and the strike. The closed form
+            degenerates there (infinite degrees of freedom).
+        */
+        constexpr double cevBlackLimitBandWidth = 1e-4;
+
+    }
+
     //! constant elasticity of variance process (absorbing boundary at f=0)
     /*! \f[
          df_t = \alpha f_t^\beta \mathrm{d}W_t
@@ -76,13 +88,6 @@ namespace QuantLib {
 
     namespace detail {
 
-        /*! Width of the neighbourhood of \f$ \beta = 1 \f$ inside which the
-            drifted engine prices with the Black-Scholes limit at the local
-            lognormal volatility \f$ \alpha f_0^{\beta-1} \f$. The closed form
-            degenerates there (infinite degrees of freedom).
-        */
-        constexpr double cevBlackLimitBandWidth = 1e-4;
-
         /*! Effective time of the drift-removed CEV process.
 
             With \f$ \tilde f = f \cdot disc(0,t) \f$ the process driven by a
@@ -113,11 +118,11 @@ namespace QuantLib {
         AnalyticCEVEngine, which prices a forward and discounts it; the two
         engines coincide at zero rates. There is no dividend yield or carry:
         the drift is the forward rate of the curve. Inside a small neighbourhood of
-        \f$ \beta = 1 \f$ the Black-Scholes limit is used; just outside it
-        the closed form can still fail for short maturities or low
-        volatilities, and boost then raises its own exception, not a
-        QuantLib::Error. Only European exercise and plain vanilla payoffs
-        are supported.
+        \f$ \beta = 1 \f$ the Black-Scholes limit is used. Just outside it
+        the closed form can fail for short maturities or low volatilities;
+        for \f$ |\beta-1| < 10^{-2} \f$ the engine then returns the same
+        limit, and for other values the exception is propagated. Only
+        European exercise and plain vanilla payoffs are supported.
     */
     class AnalyticDriftedCEVEngine : public VanillaOption::engine {
       public:

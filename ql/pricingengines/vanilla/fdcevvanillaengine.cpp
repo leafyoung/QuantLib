@@ -228,14 +228,18 @@ namespace QuantLib {
 
           private:
             // Black-Scholes value at the local lognormal volatility of the
-            // CEV process at the boundary
+            // CEV process, taken at the geometric mean of the boundary and
+            // the discounted strike
             Real localBlackValue(DiscountFactor df, Time t) const {
                 const Real effectiveTime =
                     detail::cevEffectiveTime(alpha_, beta_, *rTS_, t, maturityTime_);
+                const Real level = payoff_->strike() > 0.0
+                    ? Real(std::sqrt(boundary_*payoff_->strike()*df))
+                    : boundary_;
                 return blackFormula(
                     payoff_->optionType(), payoff_->strike(),
                     boundary_/df,
-                    std::pow(boundary_, beta_ - 1.0)*std::sqrt(effectiveTime),
+                    std::pow(level, beta_ - 1.0)*std::sqrt(effectiveTime),
                     df);
             }
 
@@ -348,7 +352,7 @@ namespace QuantLib {
 
         const ext::shared_ptr<FdmLinearOpComposite> op =
             ext::make_shared<FdmDriftedCEVOp>(
-               mesher, rTS, f0_, alpha_, beta_, 0);
+               mesher, rTS, alpha_, beta_, 0);
 
         const ext::shared_ptr<Fdm1DimSolver> solver =
             ext::make_shared<Fdm1DimSolver>(solverDesc, schemeDesc_, op);

@@ -56,10 +56,12 @@ namespace QuantLib {
         // for beta at or extremely close to 1, where the CEV closed form is
         // both undefined/unstable and numerically indistinguishable from it
         // anyway.
-        if (std::fabs(beta_ - 1.0) < 1.0e-4) {
-            // Local volatility alpha*f0^(beta-1) of dF = alpha*F^beta*dW.
+        if (std::fabs(beta_ - 1.0) < detail::cevBlackLimitBandWidth) {
+            // Local volatility alpha*f^(beta-1) of dF = alpha*F^beta*dW,
+            // taken at the geometric mean of the forward and the strike.
+            const Real level = strike > 0.0 ? Real(std::sqrt(f0_*strike)) : f0_;
             return blackFormula(optionType, strike, f0_,
-                                alpha_*std::pow(f0_, beta_-1.0)*std::sqrt(t), 1.0);
+                                alpha_*std::pow(level, beta_-1.0)*std::sqrt(t), 1.0);
         }
 
         typedef boost::math::non_central_chi_squared_distribution<Real>
@@ -146,8 +148,9 @@ namespace QuantLib {
         // piecewise smooth otherwise; one 64 point Gauss-Legendre rule per
         // year of the interval resolves it to about 3e-5 relative at a curve
         // kink for forward rate jumps up to 20%, and to about 1e-4 for a
-        // jump of 100%. The rule is built once because this function may
-        // be called many times.
+        // jump of 100%, for 0 <= beta <= 2; the error scales with
+        // 2(1-beta) times the jump. The rule is built once because this
+        // function may be called many times.
         static const GaussLegendreIntegration quadrature(64);
         const Size panels = std::max<Size>(1, Size(std::ceil(end-start)));
         const Time halfLength = 0.5*(end-start)/Real(panels);
@@ -166,17 +169,23 @@ namespace QuantLib {
     }
 
     namespace {
-        // Black-Scholes value at the local lognormal volatility f0^(beta-1)
-        // of the unit-volatility process run for the effective time
+        // Black-Scholes value at the lognormal volatility of the
+        // unit-volatility process run for the effective time. The local
+        // volatility is taken at the geometric mean of the spot and the
+        // discounted strike, which follows the skew of the closed form to
+        // first order in beta-1
         Real cevBlackLimitValue(Option::Type type, Real strike,
                                 const CEVCalculator& calculator,
                                 const YieldTermStructure& curve,
                                 Time maturity, DiscountFactor discount) {
             const Real effectiveTime = detail::cevEffectiveTime(
                 calculator.alpha(), calculator.beta(), curve, 0.0, maturity);
+            const Real level = strike > 0.0
+                ? Real(std::sqrt(calculator.f0()*strike*discount))
+                : Real(calculator.f0());
             return blackFormula(
                 type, strike, calculator.f0()/discount,
-                std::pow(calculator.f0(), calculator.beta()-1.0)
+                std::pow(level, calculator.beta()-1.0)
                     *std::sqrt(effectiveTime),
                 discount);
         }
@@ -228,11 +237,23 @@ namespace QuantLib {
         // of cevEffectiveTime.
         const CEVCalculator unitVolCalculator(calculator_->f0(), 1.0, beta);
 
-        results_.value = unitVolCalculator.value(
-            payoff->optionType(),
-            payoff->strike()*discount,
-            detail::cevEffectiveTime(calculator_->alpha(), beta,
-                                     *discountCurve_.currentLink(), 0.0, maturity));
+        try {
+            results_.value = unitVolCalculator.value(
+                payoff->optionType(),
+                payoff->strike()*discount,
+                detail::cevEffectiveTime(calculator_->alpha(), beta,
+                                         *discountCurve_.currentLink(), 0.0, maturity));
+        } catch (const Error&) {
+            throw;
+        } catch (const std::exception&) {
+            // the noncentral chi-squared evaluation can fail close to
+            // beta = 1, where the Black-Scholes limit is accurate
+            if (std::fabs(beta - 1.0) >= 1.0e-2)
+                throw;
+            results_.value = cevBlackLimitValue(
+                payoff->optionType(), payoff->strike(), *calculator_,
+                *discountCurve_.currentLink(), maturity, discount);
+        }
     }
 
 }

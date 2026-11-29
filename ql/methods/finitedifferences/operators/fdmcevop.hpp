@@ -82,9 +82,6 @@ namespace QuantLib {
         Dirichlet conditions are emptied, so the operator is meant to be
         used with Dirichlet boundary conditions there: the mesh's lower end
         when \f$ \beta < 1 \f$ or it lies above zero, and its upper end.
-
-        The argument \p f0 is not used; it is kept so that the constructor
-        has the signature of FdmCEVOp.
     */
     class FdmDriftedCEVOp : public FdmLinearOpComposite {
       public:
@@ -92,7 +89,7 @@ namespace QuantLib {
         FdmDriftedCEVOp(
             const ext::shared_ptr<FdmMesher>& mesher,
             const ext::shared_ptr<YieldTermStructure>& rTS,
-            Real f0, Real alpha, Real beta,
+            Real alpha, Real beta,
             Size direction);
 
         Size size() const override;
