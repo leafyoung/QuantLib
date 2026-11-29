@@ -81,6 +81,9 @@ BOOST_AUTO_TEST_CASE(testSviRightWingSlope) {
         {1.0, 0.0, true},   // slope 1
         {1.5, 0.0, true},   // slope 1.5
         {1.0, 0.5, true},   // slope 1.5
+        {1.0, 0.99, true},  // slope 1.99, left slope 0.01
+        {1.25, 0.6, false}, // slope exactly 2, left slope 0.5
+        {1.2, 0.8, false},  // slope 2.16, left slope 0.24
         {2.35, -0.7, true}, // slope 0.705, b(1+|rho|) = 3.995 <= 4: only the right wing is checked
         {2.5, -0.7, false}, // slope 0.75, b(1+|rho|) = 4.25 above the bound of 4
         {2.0, 0.0, false},  // slope 2: the call price does not vanish
