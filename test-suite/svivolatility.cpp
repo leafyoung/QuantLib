@@ -249,8 +249,9 @@ BOOST_AUTO_TEST_CASE(testSviPutPriceTail) {
     // Reference put prices (discount 1) from an independent evaluation of
     // P = K N(-d2) - N(-d1) with the SVI total variance at k = log(K/F), at the
     // strikes K - d, K, K + d with d = K/10 for K = exp(-8) and K = exp(-10).
-    // A left slope at or above 2 makes the second difference in the strike negative at
-    // small enough strikes; a slope below 2 is necessary, not sufficient, for convexity.
+    // A left slope above 2, or exactly 2 with a + 2m < 2, makes the second difference in the
+    // strike negative at small enough strikes; a slope below 2 is necessary, not sufficient,
+    // for convexity.
     const Real a = 0.01, sigma = 0.1, m = 0.0;
 
     struct Case {
@@ -483,10 +484,12 @@ BOOST_AUTO_TEST_CASE(testSviTransformationRange) {
         QL_CHECK_CLOSE(detail::sviMaxB(r) * (1.0 + std::fabs(r)), 2.0, 1.0e-12);
 
     // inverse undoes direct for b.
-    const Array y = {0.02, 0.8, 0.2, 0.5, 0.1};
-    const Array x = specs.inverse(y, isFixed, params, forward);
-    const Array roundTrip = specs.direct(x, isFixed, params, forward);
-    QL_CHECK_CLOSE(roundTrip[1], y[1], 1.0e-8);
+    for (Real yRho : std::vector<Real>{-0.9, -0.4, 0.5}) {
+        const Array y = {0.02, 0.8, 0.2, yRho, 0.1};
+        const Array x = specs.inverse(y, isFixed, params, forward);
+        const Array roundTrip = specs.direct(x, isFixed, params, forward);
+        QL_CHECK_CLOSE(roundTrip[1], y[1], 1.0e-8);
+    }
 
     // inverse undoes direct for rho when b is fixed.
     const std::vector<bool> bFixed = {false, true, false, false, false};
