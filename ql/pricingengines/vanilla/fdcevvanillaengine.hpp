@@ -69,7 +69,11 @@ namespace QuantLib {
 
         The mesher requires \f$ \beta \neq 1 \f$, and its noncentral
         chi-squared evaluation can fail, mostly for \f$ |\beta - 1| \f$ up
-        to about 1e-3 but also sporadically elsewhere.
+        to about 1e-3 but also sporadically elsewhere. In the boundary
+        values a failure of the closed form is replaced by the Black-Scholes
+        limit only for \f$ |\beta - 1| < 10^{-2} \f$, as in
+        AnalyticDriftedCEVEngine; for other values the exception is
+        propagated.
 
         The boundary values are European prices at the mesh bounds, so early
         exercise is approximate. For \f$ \beta < 1 \f$ it improves as the
