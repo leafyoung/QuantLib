@@ -210,10 +210,6 @@ namespace QuantLib {
                             payoff_->strike()*df,
                             detail::cevEffectiveTime(alpha_, beta_, *rTS_, t,
                                                      maturityTime_));
-                    } catch (const Error&) {
-                        // a QuantLib error is an invalid input, not a
-                        // failure of the closed form
-                        throw;
                     } catch (const std::domain_error&) {
                         stopRetryingClosedForm();
                     } catch (const std::runtime_error&) {

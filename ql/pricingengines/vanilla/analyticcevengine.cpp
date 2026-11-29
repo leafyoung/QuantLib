@@ -238,8 +238,6 @@ namespace QuantLib {
                 payoff->strike()*discount,
                 detail::cevEffectiveTime(calculator_->alpha(), beta,
                                          *discountCurve_.currentLink(), 0.0, maturity));
-        } catch (const Error&) {
-            throw;
         } catch (const std::domain_error&) {
             if (!nearBlackLimit)
                 throw;
