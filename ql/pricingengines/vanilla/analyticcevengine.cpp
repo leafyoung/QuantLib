@@ -53,7 +53,9 @@ namespace QuantLib {
         // both undefined/unstable and numerically indistinguishable from it
         // anyway.
         if (std::fabs(beta_ - 1.0) < 1.0e-4) {
-            return blackFormula(optionType, strike, f0_, alpha_*std::sqrt(t), 1.0);
+            // Local volatility alpha*f0^(beta-1) of dF = alpha*F^beta*dW.
+            return blackFormula(optionType, strike, f0_,
+                                alpha_*std::pow(f0_, beta_-1.0)*std::sqrt(t), 1.0);
         }
 
         typedef boost::math::non_central_chi_squared_distribution<Real>
