@@ -46,9 +46,10 @@ inline void checkSviParameters(const Real a, const Real b, const Real sigma,
     // tends to zero at large strikes only if that slope is below 2.
     QL_REQUIRE(b * (1.0 + rho) < 2.0,
                "b(1+rho) must be less than 2, (b=" << b << ", rho=" << rho << ")");
-    // The left wing has slope b(1-rho), which Lee's moment formula bounds by 2.
-    QL_REQUIRE(b * (1.0 - rho) <= 2.0,
-               "b(1-rho) must be less than or equal to 2, (b=" << b << ", rho=" << rho << ")");
+    // The left wing has slope b(1-rho), which Lee's moment formula bounds by 2. At slope
+    // exactly 2 the density at small strikes is negative unless a + 2m >= 2.
+    QL_REQUIRE(b * (1.0 - rho) < 2.0,
+               "b(1-rho) must be less than 2, (b=" << b << ", rho=" << rho << ")");
 }
 
 // Supremum of b admitted by checkSviParameters for the given rho.
