@@ -42,30 +42,26 @@ inline void checkSviParameters(const Real a, const Real b, const Real sigma,
                "a + b sigma sqrt(1-rho^2) (a=" << a << ", b=" << b << ", sigma="
                                                << sigma << ", rho=" << rho
                                                << ") must be non negative");
-    QL_REQUIRE(b * (1.0 + std::fabs(rho)) <= 4.0,
-               "b(1+|rho|) must be less than or equal to 4, (b=" << b << ", rho=" << rho << ")");
     // The right wing of the total variance has slope b(1+rho). The call price
     // tends to zero at large strikes only if that slope is below 2.
     QL_REQUIRE(b * (1.0 + rho) < 2.0,
                "b(1+rho) must be less than 2, (b=" << b << ", rho=" << rho << ")");
+    // The left wing has slope b(1-rho), which Lee's moment formula bounds by 2. At slope
+    // exactly 2 the density at small strikes is negative when a + 2m < 2.
+    QL_REQUIRE(b * (1.0 - rho) < 2.0,
+               "b(1-rho) must be less than 2, (b=" << b << ", rho=" << rho << ")");
 }
 
 // Supremum of b admitted by checkSviParameters for the given rho.
 inline Real sviMaxB(const Real rho) {
-    return std::min<Real>(4.0 / (1.0 + std::fabs(rho)), 2.0 / (1.0 + rho));
+    return 2.0 / (1.0 + std::fabs(rho));
 }
 
-// Interval of rho admitted by checkSviParameters for the given b, as center and half width.
-inline void sviRhoRange(const Real b, Real& center, Real& halfWidth) {
-    if (b <= 0.0) {
-        center = 0.0;
-        halfWidth = 1.0;
-        return;
-    }
-    const Real lower = -std::min<Real>(1.0, 4.0 / b - 1.0);
-    const Real upper = std::min<Real>(1.0, 2.0 / b - 1.0);
-    center = 0.5 * (lower + upper);
-    halfWidth = std::max<Real>(0.5 * (upper - lower), 0.0);
+// Half width of the interval (-h, h) of rho admitted by checkSviParameters for the given b.
+inline Real sviRhoHalfWidth(const Real b) {
+    if (b <= 0.0)
+        return 1.0;
+    return std::max<Real>(std::min<Real>(1.0, 2.0 / b - 1.0), 0.0);
 }
 
 inline Real sviTotalVariance(const Real a, const Real b, const Real sigma,
@@ -88,15 +84,13 @@ struct SviSpecs {
             params[3] = -0.4;
             if (paramIsFixed[1]) {
                 // keep the default rho inside the interval admitted for the fixed b
-                Real center, halfWidth;
-                sviRhoRange(params[1], center, halfWidth);
-                params[3] = std::max<Real>(center - 0.5 * halfWidth, params[3]);
+                params[3] = std::max<Real>(-0.5 * sviRhoHalfWidth(params[1]), params[3]);
             }
         }
         if (params[4] == Null<Real>())
             params[4] = 0.0;
         if (params[1] == Null<Real>())
-            params[1] = std::min<Real>(2.0 / (1.0 + std::fabs(params[3])), 1.0 / (1.0 + params[3]));
+            params[1] = 1.0 / (1.0 + std::fabs(params[3]));
         if (params[0] == Null<Real>()) {
             params[0] = std::max(
                 0.20 * 0.20 * expiryTime -
@@ -114,10 +108,8 @@ struct SviSpecs {
         if (!paramIsFixed[2])
             values[2] = r[j++] + eps1();
         if (!paramIsFixed[3]) {
-            Real center = 0.0, halfWidth = 1.0;
-            if (paramIsFixed[1])
-                sviRhoRange(values[1], center, halfWidth);
-            values[3] = center + (2.0 * r[j++] - 1.0) * halfWidth * eps2();
+            const Real halfWidth = paramIsFixed[1] ? sviRhoHalfWidth(values[1]) : Real(1.0);
+            values[3] = (2.0 * r[j++] - 1.0) * halfWidth * eps2();
         }
         if (!paramIsFixed[4])
             values[4] = (2.0 * r[j++] - 1.0);
@@ -133,12 +125,9 @@ struct SviSpecs {
         Array x(5);
         x[2] = std::sqrt(y[2] - eps1());
         if (paramIsFixed[1] && !paramIsFixed[3]) {
-            Real center, halfWidth;
-            sviRhoRange(y[1], center, halfWidth);
-            x[3] = halfWidth > 0.0
-                       ? Real(std::asin(std::max<Real>(
-                             -1.0, std::min<Real>(1.0, (y[3] - center) / (halfWidth * eps2())))))
-                       : Real(0.0);
+            const Real halfWidth = sviRhoHalfWidth(y[1]);
+            x[3] = std::asin(
+                std::max<Real>(-1.0, std::min<Real>(1.0, y[3] / (halfWidth * eps2()))));
         } else {
             x[3] = std::asin(y[3] / eps2());
         }
@@ -157,10 +146,8 @@ struct SviSpecs {
         y[4] = x[4];
         if (paramIsFixed[1]) {
             y[1] = params[1];
-            Real center = 0.0, halfWidth = 1.0;
-            if (!paramIsFixed[3])
-                sviRhoRange(y[1], center, halfWidth);
-            y[3] = center + std::sin(x[3]) * halfWidth * eps2();
+            const Real halfWidth = paramIsFixed[3] ? Real(1.0) : sviRhoHalfWidth(y[1]);
+            y[3] = std::sin(x[3]) * halfWidth * eps2();
         } else {
             y[3] = std::sin(x[3]) * eps2();
             y[1] = (std::atan(x[1]) + M_PI / 2.0) / M_PI * eps2() * sviMaxB(y[3]);
