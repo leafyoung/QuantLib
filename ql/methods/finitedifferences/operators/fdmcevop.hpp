@@ -39,6 +39,9 @@ namespace QuantLib {
     class FdmMesher;
     class YieldTermStructure;
 
+    /*! The process is a driftless forward; see FdmDriftedCEVOp for an asset
+        with drift.
+    */
     class FdmCEVOp : public FdmLinearOpComposite {
       public:
 
@@ -62,6 +65,48 @@ namespace QuantLib {
       private:
         const ext::shared_ptr<YieldTermStructure> rTS_;
         const Size direction_;
+        const TripleBandLinearOp dxxMap_;
+        TripleBandLinearOp mapT_;
+    };
+
+    //! constant elasticity of variance process for an asset with drift
+    /*! \f[
+         df_t = r_t f_t \mathrm{d}t + \alpha f_t^\beta \mathrm{d}W_t
+        \f]
+
+        For \f$ \beta < 1 \f$ the process has an absorbing boundary at
+        \f$ f = 0 \f$; for \f$ \beta > 1 \f$ zero is unattainable and
+        the discounted process is a strict local martingale.
+
+        The first-derivative (drift) rows at the mesh end points that carry
+        Dirichlet conditions are emptied, so the operator is meant to be
+        used with Dirichlet boundary conditions there: the mesh's lower end
+        when \f$ \beta < 1 \f$ or it lies above zero, and its upper end.
+    */
+    class FdmDriftedCEVOp : public FdmLinearOpComposite {
+      public:
+
+        FdmDriftedCEVOp(
+            const ext::shared_ptr<FdmMesher>& mesher,
+            const ext::shared_ptr<YieldTermStructure>& rTS,
+            Real alpha, Real beta,
+            Size direction);
+
+        Size size() const override;
+        void setTime(Time t1, Time t2) override;
+
+        Array apply(const Array& r) const override;
+        Array apply_mixed(const Array& r) const override;
+        Array apply_direction(Size direction, const Array& r) const override;
+        Array solve_splitting(Size direction, const Array& r, Real s) const override;
+        Array preconditioner(const Array& r, Real s) const override;
+
+        std::vector<SparseMatrix> toMatrixDecomp() const override;
+
+      private:
+        const ext::shared_ptr<YieldTermStructure> rTS_;
+        const Size direction_;
+        const TripleBandLinearOp dxMap_;
         const TripleBandLinearOp dxxMap_;
         TripleBandLinearOp mapT_;
     };
