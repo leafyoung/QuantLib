@@ -285,8 +285,8 @@ BOOST_AUTO_TEST_CASE(testAnalyticCevEngineBetaOneLargeForward) {
         option.setPricingEngine(
             ext::make_shared<AnalyticCEVEngine>(f0, alpha, beta, Handle<YieldTermStructure>(rTS)));
 
-        const Real expectedNPV =
-            discount * blackFormula(optionType, strike, f0, alpha * std::pow(f0, beta - 1.0) * std::sqrt(t));
+        const Real stdDev = alpha * std::pow(f0, beta - 1.0) * std::sqrt(t);
+        const Real expectedNPV = discount * blackFormula(optionType, strike, f0, stdDev);
         QL_CHECK_SMALL(option.NPV() - expectedNPV, 1e-4);
     }
 }
