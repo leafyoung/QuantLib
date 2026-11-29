@@ -85,7 +85,7 @@ BOOST_AUTO_TEST_CASE(testSviRightWingSlope) {
         {1.0, -0.7, true},  // right slope 0.3, left slope 1.7
         {2.5, -0.7, false}, // right slope 0.75, left slope 4.25
         {2.0, 0.0, false},  // slope 2: the call price does not vanish
-        {2.6, -0.2, false}, // slope 2.08, b(1+|rho|) = 3.12
+        {2.6, -0.2, false}, // slope 2.08
         {3.0, 0.0, false},  // slope 3
         {2.0, 0.5, false},  // slope 3
         {4.0, 0.0, false},  // slope 4
@@ -359,12 +359,31 @@ BOOST_AUTO_TEST_CASE(testSviInterpolationLeftWingSlope) {
                                 "left wing slope " << y[1] * (1.0 - y[3]) << " above 2");
         }
     }
-    for (Real r = 0.05; r < 1.0; r += 0.1) {
-        Array values(5);
-        const std::vector<Real> seq = {r, 0.0, r, r, r};
-        specs.guess(values, isFixed, forward, tte, seq, std::vector<Real>());
-        BOOST_CHECK_MESSAGE(values[1] * (1.0 - values[3]) <= 2.0,
-                            "guess left wing slope above 2");
+    // The draws for rho and b run over the whole unit interval, including both ends, where
+    // the factor eps2 keeps the guess strictly inside the admissible set.
+    for (Real rhoDraw = 0.0; rhoDraw <= 1.0001; rhoDraw += 0.1) {
+        for (Real bDraw : std::vector<Real>{0.0, 0.5, 1.0}) {
+            Array values(5);
+            const std::vector<Real> seq = {0.5, std::min<Real>(rhoDraw, 1.0), 0.5, bDraw, 0.5};
+            specs.guess(values, isFixed, forward, tte, seq, std::vector<Real>());
+            BOOST_CHECK_NO_THROW(detail::checkSviParameters(values[0], values[1], values[2],
+                                                            values[3], values[4], tte));
+            BOOST_CHECK_MESSAGE(values[1] * (1.0 - values[3]) <= 2.0,
+                                "guess left wing slope above 2");
+        }
+    }
+    // The same with b fixed: rho is drawn over the interval admitted for that b.
+    for (Real fixedB : std::vector<Real>{0.5, 1.5, 1.9}) {
+        const std::vector<bool> bFixed = {false, true, false, false, false};
+        for (Real rhoDraw : std::vector<Real>{0.0, 0.3, 0.5, 0.7, 1.0}) {
+            Array values = {0.0, fixedB, 0.0, 0.0, 0.0};
+            const std::vector<Real> seq = {0.5, rhoDraw, 0.5, 0.5};
+            specs.guess(values, bFixed, forward, tte, seq, std::vector<Real>());
+            BOOST_CHECK_NO_THROW(detail::checkSviParameters(values[0], values[1], values[2],
+                                                            values[3], values[4], tte));
+            BOOST_CHECK_MESSAGE(values[1] * (1.0 - values[3]) <= 2.0,
+                                "guess left wing slope above 2 with fixed b");
+        }
     }
 }
 
@@ -431,13 +450,9 @@ BOOST_AUTO_TEST_CASE(testSviTransformationRange) {
         BOOST_CHECK_NO_THROW(detail::checkSviParameters(seedParams[0], seedParams[1],
                                                         seedParams[2], seedParams[3],
                                                         seedParams[4], tte));
-        if (fixedB == 0.9)
-            QL_CHECK_CLOSE(seedParams[3], -0.4, 1.0e-12);
-        else
-            BOOST_CHECK_MESSAGE(seedParams[3] > -(2.0 / fixedB - 1.0) &&
-                                    seedParams[3] < 0.0,
-                                "default rho " << seedParams[3]
-                                               << " outside the interval for b = " << fixedB);
+        // the default is -0.4 unless the interval for b only reaches half way to it
+        const Real reach = std::min<Real>(1.0, 2.0 / fixedB - 1.0);
+        QL_CHECK_CLOSE(seedParams[3], std::max<Real>(-0.4, -0.5 * reach), 1.0e-12);
     }
 
     // The default seed for b keeps both wing slopes at most 1.
