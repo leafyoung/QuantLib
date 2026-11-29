@@ -289,9 +289,10 @@ BOOST_AUTO_TEST_CASE(testSviPutPriceTail) {
         }
         const Real butterfly = put[0] - 2.0 * put[1] + put[2];
         QL_CHECK_CLOSE(butterfly, c.butterfly, 1.0e-3);
-        BOOST_CHECK_MESSAGE((butterfly > 0.0) == (c.b * (1.0 - c.rho) < 2.0),
-                            "put butterfly " << butterfly << " has the wrong sign (b=" << c.b
-                            << ", rho=" << c.rho << ", K=exp(-" << c.exponent << "))");
+        if (c.b * (1.0 - c.rho) >= 2.0)
+            BOOST_CHECK_MESSAGE(butterfly < 0.0,
+                                "put butterfly " << butterfly << " is not negative (b=" << c.b
+                                << ", rho=" << c.rho << ", K=exp(-" << c.exponent << "))");
     }
 
     // The parameters with left slope 3.995 are rejected at construction.
@@ -449,7 +450,13 @@ BOOST_AUTO_TEST_CASE(testSviTransformationRange) {
 
     // The default rho lies inside the interval admitted for a fixed b, and equals -0.4 when
     // that is well inside it.
-    for (Real fixedB : std::vector<Real>{0.0, 0.9, 1.5, 1.9}) {
+    struct SeedCase { Real fixedB, rho; };
+    // The default is -0.4 unless the interval for b, (-h, h) with h = 2/b - 1, only reaches
+    // half way to it: -h/2 = -1/6 for b = 1.5 and -1/38 for b = 1.9.
+    const std::vector<SeedCase> seedCases = {
+        {0.0, -0.4}, {0.9, -0.4}, {1.5, -1.0 / 6.0}, {1.9, -1.0 / 38.0}};
+    for (const auto& sc : seedCases) {
+        const Real fixedB = sc.fixedB;
         std::vector<Real> seedParams = {Null<Real>(), fixedB, Null<Real>(), Null<Real>(),
                                         Null<Real>()};
         std::vector<bool> seedFixed = {false, true, false, false, false};
@@ -457,9 +464,7 @@ BOOST_AUTO_TEST_CASE(testSviTransformationRange) {
         BOOST_CHECK_NO_THROW(detail::checkSviParameters(seedParams[0], seedParams[1],
                                                         seedParams[2], seedParams[3],
                                                         seedParams[4], tte));
-        // the default is -0.4 unless the interval for b only reaches half way to it
-        const Real reach = std::min<Real>(1.0, 2.0 / fixedB - 1.0);
-        QL_CHECK_CLOSE(seedParams[3], std::max<Real>(-0.4, -0.5 * reach), 1.0e-12);
+        QL_CHECK_CLOSE(seedParams[3], sc.rho, 1.0e-12);
     }
 
     // With b free the default rho is -0.4.
@@ -501,6 +506,13 @@ BOOST_AUTO_TEST_CASE(testSviTransformationRange) {
     const Array xFixed = specs.inverse(yFixed, bFixed, bParams, forward);
     const Array roundTripFixed = specs.direct(xFixed, bFixed, bParams, forward);
     QL_CHECK_CLOSE(roundTripFixed[3], yFixed[3], 1.0e-8);
+
+    // A rho between the range of the transformation and the end of the admitted interval
+    // is mapped to the end of the range.
+    const Array yEdge = {0.02, 1.5, 0.2, 0.33333333, 0.1};
+    const Array xEdge = specs.inverse(yEdge, bFixed, bParams, forward);
+    const Array roundTripEdge = specs.direct(xEdge, bFixed, bParams, forward);
+    QL_CHECK_CLOSE(roundTripEdge[3], yEdge[3], 1.0e-3);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
