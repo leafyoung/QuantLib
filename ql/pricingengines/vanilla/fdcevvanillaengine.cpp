@@ -39,6 +39,7 @@
 #include <ql/termstructures/yieldtermstructure.hpp>
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 #include <utility>
 
 namespace QuantLib {
@@ -213,20 +214,30 @@ namespace QuantLib {
                         // a QuantLib error is an invalid input, not a
                         // failure of the closed form
                         throw;
-                    } catch (const std::exception&) {
-                        // the noncentral chi-squared evaluation fails for
-                        // beta close to one far from the money. Retrying at
-                        // every time step costs seconds and the fallback is
-                        // accurate there, so stop retrying; failure is not
-                        // monotone in the window, which costs at most about
-                        // 2e-4 in price
-                        closedFormFails_ = true;
+                    } catch (const std::domain_error&) {
+                        stopRetryingClosedForm();
+                    } catch (const std::runtime_error&) {
+                        stopRetryingClosedForm();
                     }
                 }
                 return localBlackValue(df, t);
             }
 
           private:
+            // The noncentral chi-squared evaluation fails (boost raises
+            // std::domain_error or a std::runtime_error such as
+            // evaluation_error) for beta close to one far from the money.
+            // Retrying at every time step costs seconds and the Black limit
+            // is accurate there, so stop retrying; failure is not monotone
+            // in the window, which costs at most about 2e-4 in price. Away
+            // from beta = 1 the failure is not tolerated, as in
+            // AnalyticDriftedCEVEngine. To be called from a handler.
+            void stopRetryingClosedForm() const {
+                if (std::fabs(beta_ - 1.0) >= 1.0e-2)
+                    throw;
+                closedFormFails_ = true;
+            }
+
             // Black-Scholes value at the local lognormal volatility of the
             // CEV process, taken at the geometric mean of the boundary and
             // the discounted strike

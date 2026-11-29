@@ -29,6 +29,7 @@
 #include <boost/math/special_functions/gamma.hpp>
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 #include <utility>
 
 namespace QuantLib {
@@ -220,6 +221,17 @@ namespace QuantLib {
         // of cevEffectiveTime.
         const CEVCalculator unitVolCalculator(calculator_->f0(), 1.0, beta);
 
+        // boost raises std::domain_error or a std::runtime_error (such as
+        // evaluation_error) when the noncentral chi-squared evaluation fails
+        // close to beta = 1, where the Black-Scholes limit is accurate;
+        // other exceptions, including std::bad_alloc, propagate
+        const bool nearBlackLimit = std::fabs(beta - 1.0) < 1.0e-2;
+        const auto blackLimit = [&]() -> Real {
+            return cevBlackLimitValue(
+                payoff->optionType(), payoff->strike(), *calculator_,
+                *discountCurve_.currentLink(), maturity, discount);
+        };
+
         try {
             results_.value = unitVolCalculator.value(
                 payoff->optionType(),
@@ -228,14 +240,14 @@ namespace QuantLib {
                                          *discountCurve_.currentLink(), 0.0, maturity));
         } catch (const Error&) {
             throw;
-        } catch (const std::exception&) {
-            // the noncentral chi-squared evaluation can fail close to
-            // beta = 1, where the Black-Scholes limit is accurate
-            if (std::fabs(beta - 1.0) >= 1.0e-2)
+        } catch (const std::domain_error&) {
+            if (!nearBlackLimit)
                 throw;
-            results_.value = cevBlackLimitValue(
-                payoff->optionType(), payoff->strike(), *calculator_,
-                *discountCurve_.currentLink(), maturity, discount);
+            results_.value = blackLimit();
+        } catch (const std::runtime_error&) {
+            if (!nearBlackLimit)
+                throw;
+            results_.value = blackLimit();
         }
     }
 
