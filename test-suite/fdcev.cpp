@@ -1305,6 +1305,41 @@ BOOST_AUTO_TEST_CASE(testAnalyticCevEngineBetaOne) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testAnalyticCevEngineBetaOneLargeForward) {
+    BOOST_TEST_MESSAGE("Testing analytic CEV engine near beta=1 for a large forward...");
+
+    // Inside the Black band the local volatility of dF = alpha*F^beta*dW is
+    // alpha*f0^(beta-1), which differs from alpha by a relative 4e-4 for
+    // f0 = 100 and beta = 1 - 9e-5.
+
+    const Date today = Date(22, February, 2018);
+    const DayCounter dc = Actual365Fixed();
+    Settings::instance().evaluationDate() = today;
+
+    const Date maturityDate = today + Period(12, Months);
+    const Real strike = 100.0;
+    const Real f0 = 100.0;
+    const Real alpha = 0.3;
+    const Real beta = 1.0 - 9.0e-5;
+
+    const ext::shared_ptr<Exercise> exercise = ext::make_shared<EuropeanExercise>(maturityDate);
+    const ext::shared_ptr<YieldTermStructure> rTS = flatRate(today, 0.05, dc);
+    const Time t = dc.yearFraction(today, maturityDate);
+    const DiscountFactor discount = rTS->discount(maturityDate);
+
+    for (Option::Type optionType : {Option::Call, Option::Put}) {
+        const ext::shared_ptr<PlainVanillaPayoff> payoff =
+            ext::make_shared<PlainVanillaPayoff>(optionType, strike);
+        VanillaOption option(payoff, exercise);
+        option.setPricingEngine(
+            ext::make_shared<AnalyticCEVEngine>(f0, alpha, beta, Handle<YieldTermStructure>(rTS)));
+
+        const Real expectedNPV =
+            discount * blackFormula(optionType, strike, f0, alpha * std::pow(f0, beta - 1.0) * std::sqrt(t));
+        QL_CHECK_SMALL(option.NPV() - expectedNPV, 1e-4);
+    }
+}
+
 BOOST_AUTO_TEST_CASE(testCevBlackBandWidth) {
     BOOST_TEST_MESSAGE("Testing the width of the CEV Black band...");
 
