@@ -77,7 +77,7 @@ namespace QuantLib {
     namespace detail {
 
         /*! Width of the neighbourhood of \f$ \beta = 1 \f$ inside which the
-            drifted engines price with the Black-Scholes limit at the local
+            drifted engine prices with the Black-Scholes limit at the local
             lognormal volatility \f$ \alpha f_0^{\beta-1} \f$. The closed form
             degenerates there (infinite degrees of freedom).
         */
@@ -111,7 +111,8 @@ namespace QuantLib {
     /*! The underlying \f$ f \f$ is an asset with drift \f$ r_t f_t \f$
         given by the discount curve, not a driftless forward as in
         AnalyticCEVEngine, which prices a forward and discounts it; the two
-        engines coincide at zero rates. Inside a small neighbourhood of
+        engines coincide at zero rates. There is no dividend yield or carry:
+        the drift is the forward rate of the curve. Inside a small neighbourhood of
         \f$ \beta = 1 \f$ the Black-Scholes limit is used; just outside it
         the closed form can still fail for short maturities or low
         volatilities, and boost then raises its own exception, not a

@@ -286,7 +286,7 @@ BOOST_AUTO_TEST_CASE(testAnalyticCevPutCallParity) {
 
 BOOST_AUTO_TEST_CASE(testAnalyticCevBlackLimit) {
     BOOST_TEST_MESSAGE(
-        "Testing the Black limit of the analytic CEV engine at beta=1...");
+        "Testing the Black limit of the drifted analytic CEV engine at beta=1...");
 
     const Date today = Date(22, February, 2018);
     const DayCounter dc = Actual365Fixed();
@@ -547,7 +547,7 @@ BOOST_AUTO_TEST_CASE(testAnalyticCevKnownValues) {
 }
 
 BOOST_AUTO_TEST_CASE(testAnalyticCevExpiredOption) {
-    BOOST_TEST_MESSAGE("Testing the analytic CEV engine on an expired "
+    BOOST_TEST_MESSAGE("Testing the drifted analytic CEV engine on an expired "
         "option...");
 
     const Date today = Date(22, February, 2018);
@@ -723,6 +723,7 @@ BOOST_AUTO_TEST_CASE(testDriftedCevAtZeroRate) {
     const DayCounter dc = Actual365Fixed();
     Settings::instance().evaluationDate() = today;
 
+    // local volatility 0.30 at f0 = 100 for beta = 0.8
     const Real f0 = 100.0, alpha = 0.30*std::pow(100.0, 0.2);
     const ext::shared_ptr<Exercise> exercise =
         ext::make_shared<EuropeanExercise>(today + Period(12, Months));
@@ -745,6 +746,30 @@ BOOST_AUTO_TEST_CASE(testDriftedCevAtZeroRate) {
     option.setPricingEngine(ext::make_shared<AnalyticDriftedCEVEngine>(
         f0, alpha, 0.8, positive));
     BOOST_CHECK_GT(option.NPV() - forward, 1.0);
+}
+
+BOOST_AUTO_TEST_CASE(testDriftedCevOnKinkedCurve) {
+    BOOST_TEST_MESSAGE("Testing the drifted analytic CEV engine on a curve with a kink...");
+
+    // reference value from an independent evaluation of the closed form
+    // with the effective time integrated piecewise over the two forward
+    // rate segments
+    const Date today = Date(22, February, 2018);
+    const DayCounter dc = Actual365Fixed();
+    Settings::instance().evaluationDate() = today;
+
+    const std::vector<Date> dates = {today, today + Period(6, Months), today + Period(24, Months)};
+    const std::vector<DiscountFactor> discounts = {1.0, std::exp(-0.005), std::exp(-0.185)};
+    const Handle<YieldTermStructure> rTS(
+        ext::make_shared<DiscountCurve>(dates, discounts, dc));
+
+    VanillaOption option(
+        ext::make_shared<PlainVanillaPayoff>(Option::Call, 90.0),
+        ext::make_shared<EuropeanExercise>(today + 547));
+    option.setPricingEngine(
+        ext::make_shared<AnalyticDriftedCEVEngine>(100.0, 3.0, 0.5, rTS));
+
+    QL_CHECK_SMALL(option.NPV() - 26.204519, 1e-4);
 }
 
 BOOST_AUTO_TEST_CASE(testCevBlackBandWidth) {
