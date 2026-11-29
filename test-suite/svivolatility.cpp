@@ -21,6 +21,7 @@
 #include "utilities.hpp"
 #include <ql/experimental/volatility/sviinterpolation.hpp>
 #include <ql/experimental/volatility/svismilesection.hpp>
+#include <ql/pricingengines/blackformula.hpp>
 
 using namespace QuantLib;
 using namespace boost::unit_test_framework;
@@ -81,14 +82,14 @@ BOOST_AUTO_TEST_CASE(testSviRightWingSlope) {
         {1.0, 0.0, true},   // slope 1
         {1.5, 0.0, true},   // slope 1.5
         {1.0, 0.5, true},   // slope 1.5
-        {2.35, -0.7, true}, // slope 0.705, b(1+|rho|) = 3.995 <= 4: only the right wing is checked
-        {2.5, -0.7, false}, // slope 0.75, b(1+|rho|) = 4.25 above the bound of 4
+        {1.0, -0.7, true},  // right slope 0.3, left slope 1.7
+        {2.5, -0.7, false}, // right slope 0.75, left slope 4.25
         {2.0, 0.0, false},  // slope 2: the call price does not vanish
         {2.6, -0.2, false}, // slope 2.08, b(1+|rho|) = 3.12
-        {3.0, 0.0, false},  // slope 3, b(1+|rho|) = 3
+        {3.0, 0.0, false},  // slope 3
         {2.0, 0.5, false},  // slope 3
         {4.0, 0.0, false},  // slope 4
-        {4.1, 0.0, false}   // b(1+|rho|) above 4
+        {4.1, 0.0, false}   // slope 4.1
     };
 
     for (const auto& c : cases) {
@@ -206,6 +207,167 @@ BOOST_AUTO_TEST_CASE(testSviInterpolationWingSlope) {
                       Error);
 }
 
+BOOST_AUTO_TEST_CASE(testSviLeftWingSlope) {
+
+    BOOST_TEST_MESSAGE("Testing SviSmileSection left wing slope bound...");
+
+    // The left wing of the total variance has slope b(1-rho); it is at most 2.
+    const Time tte = 1.0;
+    const Real forward = 1.0;
+    const Real a = 0.01, sigma = 0.1, m = 0.0;
+
+    struct Case { Real b, rho; bool accepted; };
+    const std::vector<Case> cases = {
+        {1.0, -0.5, true},      // left slope 1.5
+        {1.17, -0.7, true},     // left slope 1.989
+        {1.25, -0.6, true},     // left slope exactly 2
+        {1.2, -0.7, false},     // left slope 2.04
+        {1.25, -0.6000001, false},  // left slope just above 2
+        {2.0, -0.2, false},     // left slope 2.4
+        {2.35, -0.7, false},    // left slope 3.995
+        {1.0, -0.9, true},      // left slope 1.9
+        {1.1, -0.9, false},     // left slope 2.09
+        {0.5, 0.9, true},       // right slope 0.95, left slope 0.05
+        {1.0, 0.0, true},       // both slopes 1
+        {0.0, -0.5, true}       // flat wings
+    };
+
+    for (const auto& c : cases) {
+        const std::vector<Real> params = {a, c.b, sigma, c.rho, m};
+        if (c.accepted) {
+            BOOST_CHECK_NO_THROW(SviSmileSection(tte, forward, params));
+        } else {
+            BOOST_CHECK_THROW(SviSmileSection(tte, forward, params), Error);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testSviPutPriceTail) {
+
+    BOOST_TEST_MESSAGE("Testing SVI put price convexity at small strikes...");
+
+    // Reference put prices (discount 1) from an independent evaluation of
+    // P = K N(-d2) - N(-d1) with the SVI total variance at k = log(K/F), at the
+    // strikes K - d, K, K + d with d = K/10 for K = exp(-8) and K = exp(-10).
+    // A left slope above 2 makes the second difference in the strike negative.
+    const Real a = 0.01, sigma = 0.1, m = 0.0;
+
+    struct Case {
+        Real b, rho;
+        Real exponent;
+        Real put[3];
+        Real butterfly;
+    };
+    const std::vector<Case> cases = {
+        {1.0, -0.5, 8.0,
+         {6.11531152736323e-5, 6.81637637609019e-5, 7.51950743644259e-5}, 2.0662116e-8},
+        {1.0, -0.5, 10.0,
+         {7.78482698760264e-6, 8.67800722539905e-6, 9.57393839848937e-6}, 2.7509353e-9},
+        {2.35, -0.7, 8.0,
+         {0.000268715208215838, 0.000297909024330699, 0.000327026621164151}, -7.6219281e-8},
+        {2.35, -0.7, 10.0,
+         {3.76295535596195e-5, 4.17489443769696e-5, 4.58613473944644e-5}, -6.9877999e-9}
+    };
+
+    for (const auto& c : cases) {
+        const Real strike = std::exp(-c.exponent);
+        const Real step = strike / 10.0;
+        Real put[3];
+        for (Size j = 0; j < 3; ++j) {
+            const Real k = std::log(strike + (Real(j) - 1.0) * step);
+            const Real variance = detail::sviTotalVariance(a, c.b, sigma, c.rho, m, k);
+            put[j] = blackFormula(Option::Put, strike + (Real(j) - 1.0) * step, 1.0,
+                                  std::sqrt(variance));
+            QL_CHECK_CLOSE(put[j], c.put[j], 1.0e-6);
+        }
+        const Real butterfly = put[0] - 2.0 * put[1] + put[2];
+        QL_CHECK_CLOSE(butterfly, c.butterfly, 1.0e-3);
+        BOOST_CHECK_MESSAGE((butterfly > 0.0) == (c.b * (1.0 - c.rho) <= 2.0),
+                            "put butterfly " << butterfly << " has the wrong sign (b=" << c.b
+                            << ", rho=" << c.rho << ", K=exp(-" << c.exponent << "))");
+    }
+
+    // The parameters with left slope 3.995 are rejected at construction.
+    BOOST_CHECK_THROW(SviSmileSection(1.0, 1.0, {a, 2.35, sigma, -0.7, m}), Error);
+}
+
+BOOST_AUTO_TEST_CASE(testSviInterpolationLeftWingSlope) {
+
+    BOOST_TEST_MESSAGE("Testing SviInterpolation calibration under the left wing slope bound...");
+
+    const Time tte = 1.0;
+    const Real forward = 1.0;
+    const std::vector<Real> source = {0.01, 1.0, 0.1, -0.6, 0.0}; // left slope 1.6
+    SviSmileSection reference(tte, forward, source);
+
+    std::vector<Real> strikes, vols;
+    for (Real k = -1.5; k <= 1.5001; k += 0.25) {
+        strikes.push_back(forward * std::exp(k));
+        vols.push_back(reference.volatility(strikes.back()));
+    }
+
+    auto checkSlopes = [](const SviInterpolation& fit, const char* label) {
+        BOOST_CHECK_MESSAGE(fit.b() * (1.0 - fit.rho()) <= 2.0,
+                            label << ": calibrated left wing slope "
+                                  << fit.b() * (1.0 - fit.rho()) << " is above 2");
+        BOOST_CHECK_MESSAGE(fit.b() * (1.0 + fit.rho()) < 2.0,
+                            label << ": calibrated right wing slope "
+                                  << fit.b() * (1.0 + fit.rho()) << " is not below 2");
+    };
+
+    SviInterpolation free(strikes.begin(), strikes.end(), vols.begin(), tte, forward,
+                          Null<Real>(), Null<Real>(), Null<Real>(), Null<Real>(),
+                          Null<Real>(), false, false, false, false, false, true);
+    free.update();
+    QL_CHECK_SMALL(free.rmsError(), 1.0e-4);
+    checkSlopes(free, "free");
+
+    SviInterpolation fixedRho(strikes.begin(), strikes.end(), vols.begin(), tte, forward,
+                              Null<Real>(), Null<Real>(), Null<Real>(), -0.6, Null<Real>(),
+                              false, false, false, true, false, true);
+    fixedRho.update();
+    QL_CHECK_SMALL(fixedRho.rmsError(), 1.0e-4);
+    QL_CHECK_CLOSE(fixedRho.rho(), -0.6, 1.0e-12);
+    checkSlopes(fixedRho, "fixed rho");
+
+    // A fixed b of 1.5 with free rho: the admissible rho is (-1/3, 1/3), so the fit is
+    // pushed to the lower end by the left-skewed data.
+    SviInterpolation fixedB(strikes.begin(), strikes.end(), vols.begin(), tte, forward,
+                            Null<Real>(), 1.5, Null<Real>(), Null<Real>(), Null<Real>(),
+                            false, true, false, false, false, true);
+    BOOST_CHECK_NO_THROW(fixedB.update());
+    QL_CHECK_CLOSE(fixedB.b(), 1.5, 1.0e-12);
+    checkSlopes(fixedB, "fixed b");
+    BOOST_CHECK_MESSAGE(fixedB.rho() < -0.25,
+                        "calibrated rho " << fixedB.rho() << " should lie near its lower bound");
+
+    // A fixed pair with left wing slope above 2 is rejected.
+    BOOST_CHECK_THROW(SviInterpolation(strikes.begin(), strikes.end(), vols.begin(), tte,
+                                       forward, Null<Real>(), 1.5, Null<Real>(), -0.5,
+                                       Null<Real>(), false, true, false, true, false, true),
+                      Error);
+
+    // The transformation never leaves the admissible set on the left either.
+    detail::SviSpecs specs;
+    const std::vector<bool> isFixed(5, false);
+    const std::vector<Real> params(5, Null<Real>());
+    for (Real x3 = -1.5707963; x3 <= 1.5708; x3 += 0.1) {
+        for (Real x1 : std::vector<Real>{-1.0e6, 0.0, 1.0e6}) {
+            const Array x = {0.3, x1, 0.2, x3, 0.0};
+            const Array y = specs.direct(x, isFixed, params, forward);
+            BOOST_CHECK_MESSAGE(y[1] * (1.0 - y[3]) <= 2.0,
+                                "left wing slope " << y[1] * (1.0 - y[3]) << " above 2");
+        }
+    }
+    for (Real r = 0.05; r < 1.0; r += 0.1) {
+        Array values(5);
+        const std::vector<Real> seq = {r, 0.0, r, r, r};
+        specs.guess(values, isFixed, forward, tte, seq, std::vector<Real>());
+        BOOST_CHECK_MESSAGE(values[1] * (1.0 - values[3]) <= 2.0,
+                            "guess left wing slope above 2");
+    }
+}
+
 BOOST_AUTO_TEST_CASE(testSviTransformationRange) {
 
     BOOST_TEST_MESSAGE("Testing SviSpecs parameter transformation range...");
@@ -241,7 +403,7 @@ BOOST_AUTO_TEST_CASE(testSviTransformationRange) {
     }
 
     // The same holds with b fixed and rho free.
-    for (Real fixedB : std::vector<Real>{0.5, 1.0, 1.5, 2.0, 2.5}) {
+    for (Real fixedB : std::vector<Real>{0.0, 0.5, 1.0, 1.5, 1.9}) {
         const std::vector<bool> bFixed = {false, true, false, false, false};
         const std::vector<Real> bParams = {Null<Real>(), fixedB, Null<Real>(), Null<Real>(),
                                            Null<Real>()};
@@ -261,7 +423,7 @@ BOOST_AUTO_TEST_CASE(testSviTransformationRange) {
 
     // The default rho lies inside the interval admitted for a fixed b, and equals -0.4 when
     // that is well inside it.
-    for (Real fixedB : std::vector<Real>{1.5, 2.9}) {
+    for (Real fixedB : std::vector<Real>{0.9, 1.5, 1.9}) {
         std::vector<Real> seedParams = {Null<Real>(), fixedB, Null<Real>(), Null<Real>(),
                                         Null<Real>()};
         std::vector<bool> seedFixed = {false, true, false, false, false};
@@ -269,13 +431,30 @@ BOOST_AUTO_TEST_CASE(testSviTransformationRange) {
         BOOST_CHECK_NO_THROW(detail::checkSviParameters(seedParams[0], seedParams[1],
                                                         seedParams[2], seedParams[3],
                                                         seedParams[4], tte));
-        if (fixedB == 1.5)
+        if (fixedB == 0.9)
             QL_CHECK_CLOSE(seedParams[3], -0.4, 1.0e-12);
         else
-            BOOST_CHECK_MESSAGE(seedParams[3] > -0.379 && seedParams[3] < -0.310,
+            BOOST_CHECK_MESSAGE(seedParams[3] > -(2.0 / fixedB - 1.0) &&
+                                    seedParams[3] < 0.0,
                                 "default rho " << seedParams[3]
-                                               << " outside the interval for b = 2.9");
+                                               << " outside the interval for b = " << fixedB);
     }
+
+    // The default seed for b keeps both wing slopes at most 1.
+    for (Real seedRho : std::vector<Real>{-0.9, -0.4, 0.0, 0.4, 0.9}) {
+        std::vector<Real> seedParams = {Null<Real>(), Null<Real>(), Null<Real>(), seedRho,
+                                        Null<Real>()};
+        std::vector<bool> rhoFixed = {false, false, false, true, false};
+        specs.defaultValues(seedParams, rhoFixed, forward, tte, std::vector<Real>());
+        QL_CHECK_CLOSE(seedParams[1] * (1.0 + std::fabs(seedRho)), 1.0, 1.0e-12);
+        BOOST_CHECK_NO_THROW(detail::checkSviParameters(seedParams[0], seedParams[1],
+                                                        seedParams[2], seedParams[3],
+                                                        seedParams[4], tte));
+    }
+
+    // The supremum of b is attained by the steeper wing.
+    for (Real r : std::vector<Real>{-0.9, -0.5, 0.0, 0.5, 0.9})
+        QL_CHECK_CLOSE(detail::sviMaxB(r) * (1.0 + std::fabs(r)), 2.0, 1.0e-12);
 
     // inverse undoes direct for b.
     const Array y = {0.02, 0.8, 0.2, 0.5, 0.1};

@@ -42,17 +42,18 @@ inline void checkSviParameters(const Real a, const Real b, const Real sigma,
                "a + b sigma sqrt(1-rho^2) (a=" << a << ", b=" << b << ", sigma="
                                                << sigma << ", rho=" << rho
                                                << ") must be non negative");
-    QL_REQUIRE(b * (1.0 + std::fabs(rho)) <= 4.0,
-               "b(1+|rho|) must be less than or equal to 4, (b=" << b << ", rho=" << rho << ")");
     // The right wing of the total variance has slope b(1+rho). The call price
     // tends to zero at large strikes only if that slope is below 2.
     QL_REQUIRE(b * (1.0 + rho) < 2.0,
                "b(1+rho) must be less than 2, (b=" << b << ", rho=" << rho << ")");
+    // The left wing has slope b(1-rho), which Lee's moment formula bounds by 2.
+    QL_REQUIRE(b * (1.0 - rho) <= 2.0,
+               "b(1-rho) must be less than or equal to 2, (b=" << b << ", rho=" << rho << ")");
 }
 
 // Supremum of b admitted by checkSviParameters for the given rho.
 inline Real sviMaxB(const Real rho) {
-    return std::min<Real>(4.0 / (1.0 + std::fabs(rho)), 2.0 / (1.0 + rho));
+    return 2.0 / (1.0 + std::fabs(rho));
 }
 
 // Interval of rho admitted by checkSviParameters for the given b, as center and half width.
@@ -62,10 +63,8 @@ inline void sviRhoRange(const Real b, Real& center, Real& halfWidth) {
         halfWidth = 1.0;
         return;
     }
-    const Real lower = -std::min<Real>(1.0, 4.0 / b - 1.0);
-    const Real upper = std::min<Real>(1.0, 2.0 / b - 1.0);
-    center = 0.5 * (lower + upper);
-    halfWidth = std::max<Real>(0.5 * (upper - lower), 0.0);
+    center = 0.0;
+    halfWidth = std::max<Real>(std::min<Real>(1.0, 2.0 / b - 1.0), 0.0);
 }
 
 inline Real sviTotalVariance(const Real a, const Real b, const Real sigma,
@@ -96,7 +95,7 @@ struct SviSpecs {
         if (params[4] == Null<Real>())
             params[4] = 0.0;
         if (params[1] == Null<Real>())
-            params[1] = std::min<Real>(2.0 / (1.0 + std::fabs(params[3])), 1.0 / (1.0 + params[3]));
+            params[1] = 1.0 / (1.0 + std::fabs(params[3]));
         if (params[0] == Null<Real>()) {
             params[0] = std::max(
                 0.20 * 0.20 * expiryTime -
