@@ -317,11 +317,13 @@ BOOST_AUTO_TEST_CASE(testAnalyticCevBlackLimit) {
                 ext::make_shared<PlainVanillaPayoff>(optionType, strike);
             for (Real beta : std::vector<Real>{
                      1.0-5e-5, 1.0-1e-6, 1.0, 1.0+1e-6, 1.0+5e-5}) {
-                // Black price at the local lognormal volatility f0^(beta-1)
-                // of the unit-volatility process run for the effective time
+                // Black price at the lognormal volatility of the
+                // unit-volatility process run for the effective time, with
+                // the local volatility taken at the geometric mean of the
+                // spot and the discounted strike
                 const Real black = blackFormula(
                     payoff, f0/discount,
-                    std::pow(f0, beta-1.0)
+                    std::pow(std::sqrt(f0*strike*discount), beta-1.0)
                         *std::sqrt(detail::cevEffectiveTime(alpha, beta, *rTS, 0.0, maturity)),
                     discount);
                 VanillaOption option(payoff, exercise);
@@ -1143,8 +1145,8 @@ BOOST_AUTO_TEST_CASE(testFdmDriftedCevOpDirection) {
         ext::make_shared<FdmMesherComposite>(
             ext::make_shared<Uniform1dMesher>(0.0, 1.0, otherSize), cev);
 
-    FdmDriftedCEVOp op1d(mesher1d, rTS, f0, alpha, beta, 0);
-    FdmDriftedCEVOp op2d(mesher2d, rTS, f0, alpha, beta, 1);
+    FdmDriftedCEVOp op1d(mesher1d, rTS, alpha, beta, 0);
+    FdmDriftedCEVOp op2d(mesher2d, rTS, alpha, beta, 1);
     op1d.setTime(0.0, 0.1);
     op2d.setTime(0.0, 0.1);
 
@@ -1296,6 +1298,79 @@ BOOST_AUTO_TEST_CASE(testCevBlackBandWidth) {
                 alpha, 1.0-1.5e-4, *rTS.currentLink(), 0.0, maturity)),
         discount);
     BOOST_CHECK_GT(std::fabs(option.NPV() - localBlack), 5e-5);
+}
+
+BOOST_AUTO_TEST_CASE(testCevPriceContinuousAcrossBlackBand) {
+    BOOST_TEST_MESSAGE("Testing the CEV prices across the edge of the Black band...");
+
+    // The Black limit and the closed form describe the same model, so the
+    // price must not jump where the engine switches from one to the other.
+    // A limit taken at the local volatility of the spot alone drops the
+    // first-order skew and jumps by about 6e-4 for a ten-year option struck
+    // at 160 with a negative rate. The price keeps moving with beta (by
+    // about 5e-6 per 2e-6 here), so the jump is measured against a linear
+    // extrapolation of the closed-form prices from outside the band.
+    const Date today = Date(22, February, 2018);
+    const DayCounter dc = Actual365Fixed();
+    Settings::instance().evaluationDate() = today;
+
+    const Date maturityDate = today + Period(10, Years);
+    const ext::shared_ptr<Exercise> exercise =
+        ext::make_shared<EuropeanExercise>(maturityDate);
+    const Real f0 = 100.0, vol = 0.2;
+    const Real inside = 1.0-0.99e-4, outside = 1.0-1.01e-4, farther = 1.0-1.51e-4;
+    const Real step = (inside-outside)/(outside-farther);
+
+    struct Case { Real strike, rate; };
+    for (const Case& c : std::vector<Case>{{160.0, -0.02}, {100.0, 0.05}}) {
+        const Handle<YieldTermStructure> rTS(flatRate(today, c.rate, dc));
+        for (Option::Type type : {Option::Call, Option::Put}) {
+            VanillaOption option(
+                ext::make_shared<PlainVanillaPayoff>(type, c.strike), exercise);
+            std::vector<Real> prices;
+            for (Real beta : std::vector<Real>{inside, outside, farther}) {
+                option.setPricingEngine(ext::make_shared<AnalyticDriftedCEVEngine>(
+                    f0, vol*std::pow(f0, 1.0-beta), beta, rTS));
+                prices.push_back(option.NPV());
+            }
+            QL_CHECK_SMALL(prices[0] - prices[1] - step*(prices[1]-prices[2]), 1e-6);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testDriftedCevJustOutsideBlackBandShortMaturity) {
+    BOOST_TEST_MESSAGE("Testing the drifted analytic CEV engine just outside the Black band...");
+
+    // For a one-day option the noncentral chi-squared evaluation of the
+    // closed form can raise just outside the band; the engine must return
+    // the Black limit there.
+    const Date today = Date(22, February, 2018);
+    const DayCounter dc = Actual365Fixed();
+    Settings::instance().evaluationDate() = today;
+
+    const Real f0 = 100.0, vol = 0.2;
+    const Handle<YieldTermStructure> rTS(flatRate(today, 0.05, dc));
+    const ext::shared_ptr<Exercise> exercise =
+        ext::make_shared<EuropeanExercise>(today + 1);
+    const Time t = rTS->timeFromReference(today + 1);
+    const DiscountFactor discount = rTS->discount(today + 1);
+
+    for (Real beta : std::vector<Real>{0.9998, 1.00011}) {
+        const Real alpha = vol*std::pow(f0, 1.0-beta);
+        for (Real strike : std::vector<Real>{80.0, 90.0, 100.0, 110.0, 120.0}) {
+            for (Option::Type type : {Option::Call, Option::Put}) {
+                VanillaOption option(
+                    ext::make_shared<PlainVanillaPayoff>(type, strike), exercise);
+                option.setPricingEngine(ext::make_shared<AnalyticDriftedCEVEngine>(
+                    f0, alpha, beta, rTS));
+                Real npv = Null<Real>();
+                BOOST_CHECK_NO_THROW(npv = option.NPV());
+                const Real black = blackFormula(
+                    type, strike, f0/discount, vol*std::sqrt(t), discount);
+                QL_CHECK_SMALL(npv - black, 1e-3);
+            }
+        }
+    }
 }
 
 BOOST_AUTO_TEST_CASE(testFdmDriftedCevBetaAboveOne) {
