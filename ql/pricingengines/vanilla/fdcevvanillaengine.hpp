@@ -62,7 +62,10 @@ namespace QuantLib {
     /*! The underlying is an asset with drift given by the discount curve,
         as in AnalyticDriftedCEVEngine, not a driftless forward as in
         FdCEVVanillaEngine and FdSabrVanillaEngine; those agree with this
-        engine only at zero rates.
+        engine only at zero rates. It is a separate class, not a flag on
+        FdCEVVanillaEngine, so that the driftless-forward engine keeps its
+        behaviour and boundary conditions: the two differ in the operator,
+        the boundary values and the treatment of the mesh ends.
 
         The mesher requires \f$ \beta \neq 1 \f$, and its noncentral
         chi-squared evaluation can fail, mostly for \f$ |\beta - 1| \f$ up

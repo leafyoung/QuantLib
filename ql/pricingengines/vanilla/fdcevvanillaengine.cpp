@@ -187,9 +187,10 @@ namespace QuantLib {
                 // and the boundary value hardly changes over them, except at
                 // the upper bound of a beta > 1 call, where the bias is
                 // about 6e-4 of the price (beta 2.5, vol 60%).
+                const Time oneDay = 1.0/365.0;
                 const Time t = std::min<Real>(
                     rollbackTime,
-                    maturityTime_ - std::min<Real>(1.0/365.0, 0.5*maturityTime_));
+                    maturityTime_ - std::min<Real>(oneDay, 0.5*maturityTime_));
                 const DiscountFactor df =
                     rTS_->discount(maturityTime_) / rTS_->discount(t);
 
@@ -209,6 +210,8 @@ namespace QuantLib {
                             detail::cevEffectiveTime(alpha_, beta_, *rTS_, t,
                                                      maturityTime_));
                     } catch (const Error&) {
+                        // a QuantLib error is an invalid input, not a
+                        // failure of the closed form
                         throw;
                     } catch (const std::exception&) {
                         // the noncentral chi-squared evaluation fails for
@@ -241,7 +244,7 @@ namespace QuantLib {
             const ext::shared_ptr<YieldTermStructure> rTS_;
             const CEVCalculator calculator_;
             const Real boundary_, alpha_, beta_;
-            // set once the closed form has failed
+            // per-run state: set once the closed form has failed
             mutable bool closedFormFails_ = false;
         };
     }
@@ -345,7 +348,7 @@ namespace QuantLib {
 
         const ext::shared_ptr<FdmLinearOpComposite> op =
             ext::make_shared<FdmDriftedCEVOp>(
-               mesher, discountCurve_.currentLink(), f0_, alpha_, beta_, 0);
+               mesher, rTS, f0_, alpha_, beta_, 0);
 
         const ext::shared_ptr<Fdm1DimSolver> solver =
             ext::make_shared<Fdm1DimSolver>(solverDesc, schemeDesc_, op);

@@ -83,17 +83,15 @@ namespace QuantLib {
         return std::vector<SparseMatrix>(1, mapT_.toMatrix());
     }
 
-
     namespace {
 
         // The first derivative operator with empty rows at the mesh
         // boundaries that carry a Dirichlet condition (the upper one always,
         // the lower one when emptyLower is set). Dirichlet values are
         // imposed after the solve, so, as in SecondDerivativeOp, the end
-        // rows must be empty for the implicit row at those nodes to be the
-        // identity; a one-sided drift term there feeds into the neighbouring
-        // rows and destabilizes large time steps, for either sign of the
-        // rate.
+        // rows carry no derivative coupling; a one-sided drift term there
+        // feeds into the neighbouring rows and destabilizes large time
+        // steps, for either sign of the rate.
         class DriftDerivativeOp : public FirstDerivativeOp {
           public:
             DriftDerivativeOp(Size direction,

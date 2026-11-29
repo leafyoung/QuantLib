@@ -579,7 +579,7 @@ BOOST_AUTO_TEST_CASE(testAnalyticCevKnownValues) {
     }
 }
 
-BOOST_AUTO_TEST_CASE(testFdmCevPiecewiseRateCurve) {
+BOOST_AUTO_TEST_CASE(testFdmDriftedCevPiecewiseRateCurve) {
     BOOST_TEST_MESSAGE(
         "Testing the FDM CEV engine on a rate curve ending at maturity...");
 
@@ -773,8 +773,8 @@ BOOST_AUTO_TEST_CASE(testDriftedCevReactsToRateCurve) {
     }
 }
 
-BOOST_AUTO_TEST_CASE(testFdmCevBlackBandBoundary) {
-    BOOST_TEST_MESSAGE("Testing the FDM CEV boundary inside the Black band...");
+BOOST_AUTO_TEST_CASE(testFdmDriftedCevBlackBandBoundary) {
+    BOOST_TEST_MESSAGE("Testing the drifted FDM CEV boundary inside the Black band...");
 
     // A wide mesh (large eps) puts the upper Dirichlet boundary close
     // enough to the spot for its value to matter. Just inside the Black
@@ -814,8 +814,8 @@ BOOST_AUTO_TEST_CASE(testFdmCevBlackBandBoundary) {
     }
 }
 
-BOOST_AUTO_TEST_CASE(testFdmCevNearBlackLimitAwayFromTheMoney) {
-    BOOST_TEST_MESSAGE("Testing the FDM CEV engine near beta = 1 away from the money...");
+BOOST_AUTO_TEST_CASE(testFdmDriftedCevNearBlackLimitAwayFromTheMoney) {
+    BOOST_TEST_MESSAGE("Testing the drifted FDM CEV engine near beta = 1 away from the money...");
 
     // Close to beta = 1 the noncentral chi-squared evaluation at a
     // far-from-the-money boundary can fail. The engine must still price,
@@ -848,8 +848,8 @@ BOOST_AUTO_TEST_CASE(testFdmCevNearBlackLimitAwayFromTheMoney) {
     }
 }
 
-BOOST_AUTO_TEST_CASE(testFdmCevBoundaryFallbackValue) {
-    BOOST_TEST_MESSAGE("Testing the FDM CEV boundary value near beta = 1 on a wide mesh...");
+BOOST_AUTO_TEST_CASE(testFdmDriftedCevBoundaryFallbackValue) {
+    BOOST_TEST_MESSAGE("Testing the drifted FDM CEV boundary value near beta = 1 on a wide mesh...");
 
     // A wide mesh (eps = 0.2) makes the boundary values material. For these
     // inputs the noncentral chi-squared evaluation fails at both boundaries,
@@ -1121,8 +1121,8 @@ BOOST_AUTO_TEST_CASE(testDriftedCevAtZeroRate) {
     BOOST_CHECK_GT(option.NPV() - forward, 1.0);
 }
 
-BOOST_AUTO_TEST_CASE(testFdmCevOpDirection) {
-    BOOST_TEST_MESSAGE("Testing the FDM CEV operator on a non-zero direction...");
+BOOST_AUTO_TEST_CASE(testFdmDriftedCevOpDirection) {
+    BOOST_TEST_MESSAGE("Testing the drifted FDM CEV operator on a non-zero direction...");
 
     // On a two-dimensional mesh whose second axis is the CEV axis, the
     // operator acting along that axis must reproduce the one-dimensional
@@ -1199,8 +1199,8 @@ BOOST_AUTO_TEST_CASE(testFdmCevOpDirection) {
     }
 }
 
-BOOST_AUTO_TEST_CASE(testFdmCevOneDayOption) {
-    BOOST_TEST_MESSAGE("Testing the FDM CEV engine for a one-day option...");
+BOOST_AUTO_TEST_CASE(testFdmDriftedCevOneDayOption) {
+    BOOST_TEST_MESSAGE("Testing the drifted FDM CEV engine for a one-day option...");
 
     // A one-day maturity is shorter than the window floor of the boundary
     // evaluation; with a year fraction that differs from the calendar
@@ -1298,8 +1298,8 @@ BOOST_AUTO_TEST_CASE(testCevBlackBandWidth) {
     BOOST_CHECK_GT(std::fabs(option.NPV() - localBlack), 5e-5);
 }
 
-BOOST_AUTO_TEST_CASE(testFdmCevBetaAboveOne) {
-    BOOST_TEST_MESSAGE("Testing the FDM CEV engine for beta above one...");
+BOOST_AUTO_TEST_CASE(testFdmDriftedCevBetaAboveOne) {
+    BOOST_TEST_MESSAGE("Testing the drifted FDM CEV engine for beta above one...");
 
     const Date today = Date(22, February, 2018);
     const DayCounter dc = Actual365Fixed();
@@ -1333,7 +1333,7 @@ BOOST_AUTO_TEST_CASE(testFdmCevBetaAboveOne) {
     }
 }
 
-BOOST_AUTO_TEST_CASE(testFdmCevDriftStability) {
+BOOST_AUTO_TEST_CASE(testFdmDriftedCevDriftStability) {
     BOOST_TEST_MESSAGE(
         "Testing the FDM CEV engine on long maturities and low volatilities "
         "with a nonzero rate...");
