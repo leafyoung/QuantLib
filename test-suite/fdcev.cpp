@@ -23,11 +23,6 @@
 #include <ql/math/integrals/gausslobattointegral.hpp>
 #include <ql/math/randomnumbers/rngtraits.hpp>
 #include <ql/math/statistics/generalstatistics.hpp>
-#include <ql/methods/finitedifferences/meshers/fdmcev1dmesher.hpp>
-#include <ql/methods/finitedifferences/meshers/fdmmeshercomposite.hpp>
-#include <ql/methods/finitedifferences/meshers/uniform1dmesher.hpp>
-#include <ql/methods/finitedifferences/operators/fdmcevop.hpp>
-#include <ql/methods/finitedifferences/operators/fdmlinearoplayout.hpp>
 #include <ql/methods/finitedifferences/utilities/cevrndcalculator.hpp>
 #include <ql/pricingengines/blackformula.hpp>
 #include <ql/pricingengines/vanilla/analyticcevengine.hpp>
@@ -36,7 +31,6 @@
 #include <ql/shared_ptr.hpp>
 #include <ql/termstructures/yield/discountcurve.hpp>
 #include <ql/termstructures/yield/flatforward.hpp>
-#include <ql/time/daycounters/actualactual.hpp>
 #include <boost/math/special_functions/gamma.hpp>
 
 using namespace QuantLib;
@@ -722,7 +716,7 @@ BOOST_AUTO_TEST_CASE(testDriftedCevAtZeroRate) {
     BOOST_TEST_MESSAGE(
         "Testing the drifted CEV engine against the forward engine at zero rates...");
 
-    // the forward engine prices a driftless forward and discount it; the
+    // the forward engine prices a driftless forward and discounts it; the
     // drifted engine prices an asset with drift given by the curve. The two
     // conventions coincide at zero rates and differ at positive rates.
     const Date today = Date(22, February, 2018);
