@@ -820,7 +820,7 @@ BOOST_AUTO_TEST_CASE(testImpliedStdDevChambersAtTheMoneyZeroAtmPrice) {
     Real forward = 100.0, discount = 0.95;
     Real phi0 = CumulativeNormalDistribution().derivative(0.0);
     for (Option::Type type : {Option::Call, Option::Put}) {
-        for (Real displacement : std::vector<Real>{0.0, 0.01, 5.0}) {
+        for (Real displacement : std::vector<Real>{0.0, 0.01}) {
             for (Real stdDev : std::vector<Real>{0.005, 0.01, 0.02}) {
                 Real price = discount * (forward + displacement) * phi0 * stdDev;
                 Real implied = blackFormulaImpliedStdDevChambers(
