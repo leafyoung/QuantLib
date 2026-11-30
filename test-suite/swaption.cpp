@@ -35,13 +35,13 @@
 #include <ql/termstructures/yield/zerospreadedtermstructure.hpp>
 #include <ql/indexes/ibor/euribor.hpp>
 #include <ql/indexes/ibor/eonia.hpp>
+#include <ql/math/distributions/normaldistribution.hpp>
 #include <ql/time/daycounters/actual365fixed.hpp>
 #include <ql/time/daycounters/thirty360.hpp>
 #include <ql/time/schedule.hpp>
 #include <ql/pricingengines/swaption/blackswaptionengine.hpp>
 #include <ql/pricingengines/swap/discountingswapengine.hpp>
 #include <ql/utilities/dataformatters.hpp>
-#include <ql/math/distributions/normaldistribution.hpp>
 #include <ql/quotes/simplequote.hpp>
 
 using namespace QuantLib;
@@ -544,6 +544,9 @@ BOOST_AUTO_TEST_CASE(testVegaAtTheMoneyZeroVolatility) {
     // positive volatility; away from the money it stays zero. The limit is
     // annuity*sqrt(T)*(forward + displacement)*phi(0) for lognormal volatility
     // and annuity*sqrt(T)*phi(0) for normal volatility.
+    // The annuity, time to expiry and forward in the expected value are read from
+    // the same engine results; testVega checks the vega against a finite
+    // difference of the NPV at positive volatility.
     const Real phi0 = CumulativeNormalDistribution().derivative(0.0);
     const Volatility tiny = 1e-9;
     Date exerciseDate = vars.calendar.advance(vars.today, 1 * Years);
