@@ -539,19 +539,13 @@ BOOST_AUTO_TEST_CASE(testVegaAtTheMoneyZeroVolatility) {
 
     CommonVars vars;
 
-    // At the money, the price is linear in the volatility near zero, so the
-    // vega at zero volatility is the right limit, equal to the vega at a tiny
-    // positive volatility; away from the money it stays zero. The limit is
-    // annuity*sqrt(T)*(forward + displacement)*phi(0) for lognormal volatility
-    // and annuity*sqrt(T)*phi(0) for normal volatility.
-    // The annuity (the cash annuity under cash settlement), time to expiry and
-    // forward in the expected value are read from the same engine results;
-    // testVega checks the vega against a finite difference of the NPV at positive
-    // volatility and testCashSettledSwaptions checks the cash annuity through the
-    // ratio of the cash-settled to the physically settled NPV with the swap-rate
-    // annuity model; testCashAnnuityModelsDiffer checks that the lognormal engine
-    // gives distinct annuities for physical settlement and for each cash annuity
-    // model, so the loop below covers distinct cash annuities.
+    // At the money the vega at zero volatility is the right limit,
+    // annuity*sqrt(T)*(forward + displacement)*phi(0) for lognormal volatility and
+    // annuity*sqrt(T)*phi(0) for normal volatility; it equals the vega at a tiny
+    // positive volatility, and away from the money it is 0. The annuity and the
+    // forward are read from the engine results; testVega and testCashSettledSwaptions
+    // check the vega and the cash annuity against the NPV, and
+    // testCashAnnuityModelsDiffer checks that the settlement cases use distinct annuities.
     const Real phi0 = CumulativeNormalDistribution().derivative(0.0);
     const Volatility tiny = 1e-9;
     Date exerciseDate = vars.calendar.advance(vars.today, 1 * Years);
