@@ -783,6 +783,11 @@ BOOST_AUTO_TEST_CASE(testBlackFormulaStdDevDerivativeAtTheMoneyZeroVol) {
     QL_CHECK_SMALL(
         bachelierBlackFormulaStdDevDerivative(forward + 10.0, forward, 0.0, discount), 1e-12);
 
+    // Bachelier with a negative forward and strike
+    QL_CHECK_CLOSE(bachelierBlackFormulaStdDevDerivative(-0.005, -0.005, 0.0, discount),
+                   bachelierAtm, 1e-10);
+    QL_CHECK_SMALL(bachelierBlackFormulaStdDevDerivative(-0.015, -0.005, 0.0, discount), 1e-12);
+
     // displaced Black: the money-ness is judged on the shifted forward and strike
     QL_CHECK_CLOSE(blackFormulaStdDevDerivative(0.01, 0.01, 0.0, discount, 0.03),
                    discount * 0.04 * phi0, 1e-10);

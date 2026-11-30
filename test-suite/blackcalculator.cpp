@@ -512,11 +512,42 @@ BOOST_AUTO_TEST_CASE(testBlackCalculatorZeroVolatilityVegaNonVanillaPayoffs) {
         {ext::make_shared<AssetOrNothingPayoff>(Option::Call, forward),
          0.5 * scale * forward},
         {ext::make_shared<AssetOrNothingPayoff>(Option::Put, forward),
-         -0.5 * scale * forward}};
+         -0.5 * scale * forward},
+        {ext::make_shared<GapPayoff>(Option::Call, forward, 95.0),
+         0.5 * scale * (forward + 95.0)},
+        {ext::make_shared<GapPayoff>(Option::Put, forward, 95.0),
+         0.5 * scale * (forward + 95.0)}};
 
     for (const auto& c : cases) {
         BlackCalculator calc(c.payoff, forward, stdDev, discount);
         QL_CHECK_CLOSE(calc.vega(maturity), c.expected, 1e-10);
+    }
+
+    // the gap payoff's limit agrees with the vega at a tiny positive stdDev
+    auto gap = ext::make_shared<GapPayoff>(Option::Call, forward, 95.0);
+    QL_CHECK_CLOSE(BlackCalculator(gap, forward, 1e-9, discount).vega(maturity),
+                   0.5 * scale * (forward + 95.0), 1e-6);
+}
+
+BOOST_AUTO_TEST_CASE(testBlackCalculatorVegaAtStdDevEpsilon) {
+    BOOST_TEST_MESSAGE("Testing BlackCalculator vega at stdDev equal to QL_EPSILON...");
+
+    // At stdDev == QL_EPSILON the constructor takes the general branch, so the vega is
+    // discount*sqrt(T)*F*n(d1) with d1 = log(F/K)/stdDev + stdDev/2, whether strike and
+    // forward are equal or one ulp apart (the latter is close() but not equal).
+    Real forward = 1.0;
+    Real discount = 0.95;
+    Real maturity = 2.5;
+    Real stdDev = QL_EPSILON;
+    for (Real strike : {forward, forward + QL_EPSILON}) {
+        Real d1 = std::log(forward / strike) / stdDev + 0.5 * stdDev;
+        Real expected = discount * std::sqrt(maturity) * forward *
+                        CumulativeNormalDistribution().derivative(d1);
+        for (Option::Type type : {Option::Call, Option::Put}) {
+            BlackCalculator calc(
+                ext::make_shared<PlainVanillaPayoff>(type, strike), forward, stdDev, discount);
+            QL_CHECK_CLOSE(calc.vega(maturity), expected, 1e-10);
+        }
     }
 }
 
