@@ -788,6 +788,19 @@ BOOST_AUTO_TEST_CASE(testBlackFormulaStdDevDerivativeAtTheMoneyZeroVol) {
                    bachelierAtm, 1e-10);
     QL_CHECK_SMALL(bachelierBlackFormulaStdDevDerivative(-0.015, -0.005, 0.0, discount), 1e-12);
 
+    // forward and strike a few ulps apart are at the money (close()), a larger gap is not
+    Real nextStrike = forward * (1.0 + 1e-15);
+    QL_CHECK_CLOSE(blackFormulaStdDevDerivative(forward, nextStrike, 0.0, discount),
+                   blackAtm, 1e-10);
+    QL_CHECK_CLOSE(bachelierBlackFormulaStdDevDerivative(forward, nextStrike, 0.0, discount),
+                   bachelierAtm, 1e-10);
+    QL_CHECK_SMALL(blackFormulaStdDevDerivative(forward, forward * 1.001, 0.0, discount), 1e-12);
+    QL_CHECK_SMALL(
+        bachelierBlackFormulaStdDevDerivative(forward, forward * 1.001, 0.0, discount), 1e-12);
+    // Bachelier at a zero forward and strike is at the money
+    QL_CHECK_CLOSE(bachelierBlackFormulaStdDevDerivative(0.0, 0.0, 0.0, discount),
+                   bachelierAtm, 1e-10);
+
     // displaced Black: the money-ness is judged on the shifted forward and strike
     QL_CHECK_CLOSE(blackFormulaStdDevDerivative(0.01, 0.01, 0.0, discount, 0.03),
                    discount * 0.04 * phi0, 1e-10);

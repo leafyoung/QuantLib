@@ -293,7 +293,11 @@ namespace QuantLib {
         //
         // With stdDev_ = 0, n_d_ is phi(0) at the money and 0 elsewhere (see
         // initialize()); the at-the-money price is linear in stdDev_, so
-        // its vega is nonzero there.
+        // its vega is nonzero there. A cash-or-nothing payoff (alpha_ = 0 at
+        // the money) has d = 0 exactly, so its vega is 0.
+
+        if (maturity <= QL_EPSILON || (stdDev_ < QL_EPSILON && alpha_ == 0.0))
+            return 0.0;
 
         return discount_ * std::sqrt(maturity) * n_d_;
     }
