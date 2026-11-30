@@ -375,9 +375,8 @@ namespace QuantLib {
         // Handle zero volatility case
         if (stdDev_ <= QL_EPSILON) {
             // Away from the money the right-limit of the vega is 0. At the money
-            // it is the general formula with temp = 0: exact for forward_ == strike_,
-            // and for the vanilla and digital payoffs also at stdDev_ == QL_EPSILON,
-            // where log(K/F)/variance_ would cancel.
+            // it is the general formula with temp = 0, exact when the first strike
+            // equals the forward (vanilla payoffs, also at stdDev_ == QL_EPSILON).
             if (close(forward_, strike_))
                 return discount_ * std::sqrt(maturity) *
                     0.5 * (DalphaDd1_*forward_ - DbetaDd2_*x_);

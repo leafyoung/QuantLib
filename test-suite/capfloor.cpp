@@ -1106,20 +1106,20 @@ BOOST_AUTO_TEST_CASE(testOptionLetsVegaAtZeroVolatility) {
 
             // one strike per optionlet, each equal to its own forward
             std::vector<Rate> atmStrikes(forwards.begin(), forwards.end());
-            ext::shared_ptr<CapFloor> atm, atmTinyVol;
-            if (type == CapFloor::Cap) {
+            ext::shared_ptr<CapFloor> atm;
+            if (type == CapFloor::Cap)
                 atm = ext::make_shared<Cap>(leg, atmStrikes);
-                atmTinyVol = ext::make_shared<Cap>(leg, atmStrikes);
-            } else {
+            else
                 atm = ext::make_shared<Floor>(leg, atmStrikes);
-                atmTinyVol = ext::make_shared<Floor>(leg, atmStrikes);
-            }
-            atm->setPricingEngine(isLogNormal ? vars.makeEngine(0.0)
-                                              : vars.makeBachelierEngine(0.0));
-            atmTinyVol->setPricingEngine(isLogNormal ? vars.makeEngine(tinyVol)
-                                                     : vars.makeBachelierEngine(tinyVol));
-            auto vegas = atm->result<std::vector<Real>>("optionletsVega");
-            auto tinyVolVegas = atmTinyVol->result<std::vector<Real>>("optionletsVega");
+            auto vegasAt = [&](Volatility vol) -> std::vector<Real> {
+                atm->setPricingEngine(isLogNormal ? vars.makeEngine(vol)
+                                                  : vars.makeBachelierEngine(vol));
+                return atm->result<std::vector<Real>>("optionletsVega");
+            };
+            auto vegas = vegasAt(0.0);
+            QL_CHECK_CLOSE(atm->result<Real>("vega"),
+                           std::accumulate(vegas.begin(), vegas.end(), Real(0.0)), 1.0e-10);
+            auto tinyVolVegas = vegasAt(tinyVol);
 
             Size liveOptionlets = 0;
             for (Size n = 0; n < leg.size(); ++n) {
@@ -1133,8 +1133,6 @@ BOOST_AUTO_TEST_CASE(testOptionLetsVegaAtZeroVolatility) {
                 }
             }
             BOOST_CHECK(liveOptionlets > 0);
-            QL_CHECK_CLOSE(atm->result<Real>("vega"),
-                           std::accumulate(vegas.begin(), vegas.end(), Real(0.0)), 1.0e-10);
 
             for (Rate strike : otmItmStrikes) {
                 auto capFloor = vars.makeCapFloor(type, leg, strike, 0.0, isLogNormal);

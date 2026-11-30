@@ -632,7 +632,7 @@ BOOST_AUTO_TEST_CASE(testBachelierCalculatorZeroVolatilityAtTheMoneyVega) {
     Real phi0 = CumulativeNormalDistribution().derivative(0.0);
 
     // a positive and a negative forward (the normal model is used with negative rates)
-    for (Real forward : {100.0, -0.005}) {
+    for (Real forward : std::vector<Real>{100.0, -0.005}) {
         Real offset = forward > 0.0 ? 10.0 : 0.01;
         for (Option::Type type : {Option::Call, Option::Put}) {
             for (Real strike : std::vector<Real>{forward - offset, forward, forward + offset}) {
@@ -645,6 +645,30 @@ BOOST_AUTO_TEST_CASE(testBachelierCalculatorZeroVolatilityAtTheMoneyVega) {
                     QL_CHECK_SMALL(calc.vega(maturity), 1e-14);
             }
         }
+    }
+
+    // a maturity of at most QL_EPSILON keeps the vega at 0
+    QL_CHECK_SMALL(BachelierCalculator(Option::Call, 100.0, 100.0, 0.0, discount).vega(QL_EPSILON),
+                   1e-14);
+}
+
+BOOST_AUTO_TEST_CASE(testBachelierCalculatorZeroVolatilityAtTheMoneyVegaDigitalPayoffs) {
+    BOOST_TEST_MESSAGE(
+        "Testing BachelierCalculator at-the-money vega with zero volatility for non-vanilla "
+        "payoffs...");
+
+    // At the money d = (F-K)/stdDev = 0 exactly: the cash-or-nothing vega -x*n(d)*d/sigma is 0,
+    // while the asset-or-nothing and gap vegas are n(0)*discount*sqrt(T).
+    Real forward = 100.0, discount = 0.95, maturity = 2.5;
+    Real atmVega = discount * std::sqrt(maturity) * CumulativeNormalDistribution().derivative(0.0);
+    for (Option::Type type : {Option::Call, Option::Put}) {
+        auto vega = [&](const ext::shared_ptr<StrikedTypePayoff>& payoff) -> Real {
+            return BachelierCalculator(payoff, forward, 0.0, discount).vega(maturity);
+        };
+        QL_CHECK_SMALL(vega(ext::make_shared<CashOrNothingPayoff>(type, forward, 15.0)), 1e-14);
+        QL_CHECK_CLOSE(vega(ext::make_shared<AssetOrNothingPayoff>(type, forward)), atmVega,
+                       1e-10);
+        QL_CHECK_CLOSE(vega(ext::make_shared<GapPayoff>(type, forward, 95.0)), atmVega, 1e-10);
     }
 }
 
