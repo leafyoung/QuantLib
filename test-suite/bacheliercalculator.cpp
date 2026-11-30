@@ -619,8 +619,8 @@ BOOST_AUTO_TEST_CASE(testBachelierCalculatorVegaAtStdDevEpsilon) {
         QL_CHECK_CLOSE(calc.vega(maturity), expected, 1e-10);
     }
 
-    // the general expression is payoff-agnostic from QL_EPSILON up: a cash-or-nothing
-    // payoff at the money gets the same vega, while below QL_EPSILON it is 0
+    // known limitation: from QL_EPSILON up the general expression is payoff-agnostic, so a
+    // cash-or-nothing payoff at the money gets the vanilla vega; its true value is 0
     BachelierCalculator cash(ext::make_shared<CashOrNothingPayoff>(Option::Call, forward, 15.0),
                              forward, stdDev, discount);
     QL_CHECK_CLOSE(cash.vega(maturity),
@@ -678,6 +678,16 @@ BOOST_AUTO_TEST_CASE(testBachelierCalculatorZeroVolatilityAtTheMoneyVegaDigitalP
                        1e-10);
         QL_CHECK_CLOSE(vega(ext::make_shared<GapPayoff>(type, forward, 95.0)), atmVega, 1e-10);
     }
+
+    // the per-payoff limit also holds for 0 < stdDev < QL_EPSILON
+    Real tinyStdDev = 1e-17;
+    QL_CHECK_CLOSE(BachelierCalculator(ext::make_shared<AssetOrNothingPayoff>(Option::Put, forward),
+                                       forward, tinyStdDev, discount).vega(maturity),
+                   -atmVega, 1e-10);
+    QL_CHECK_SMALL(BachelierCalculator(ext::make_shared<CashOrNothingPayoff>(Option::Call, forward,
+                                                                              15.0),
+                                       forward, tinyStdDev, discount).vega(maturity),
+                   1e-14);
 }
 
 BOOST_AUTO_TEST_CASE(testBachelierVsBlackConvergence) {
