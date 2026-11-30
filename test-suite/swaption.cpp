@@ -544,14 +544,24 @@ BOOST_AUTO_TEST_CASE(testVegaAtTheMoneyZeroVolatility) {
     // positive volatility; away from the money it stays zero. The limit is
     // annuity*sqrt(T)*(forward + displacement)*phi(0) for lognormal volatility
     // and annuity*sqrt(T)*phi(0) for normal volatility.
-    // The annuity, time to expiry and forward in the expected value are read from
-    // the same engine results; testVega checks the vega against a finite
-    // difference of the NPV at positive volatility.
+    // The annuity (the cash annuity under cash settlement), time to expiry and
+    // forward in the expected value are read from the same engine results;
+    // testVega checks the vega against a finite difference of the NPV at positive
+    // volatility and testCashSettledSwaptions checks the cash annuity through the
+    // ratio of the cash-settled to the physically settled NPV.
     const Real phi0 = CumulativeNormalDistribution().derivative(0.0);
     const Volatility tiny = 1e-9;
     Date exerciseDate = vars.calendar.advance(vars.today, 1 * Years);
     Date startDate = vars.calendar.advance(exerciseDate, vars.settlementDays * Days);
-    for (Swap::Type type : {Swap::Payer, Swap::Receiver}) {
+    // physical settlement, then cash settlement on the par yield curve
+    const Settlement::Type settlementTypes[] = {Settlement::Physical, Settlement::Cash};
+    const Settlement::Method settlementMethods[] = {Settlement::PhysicalOTC,
+                                                    Settlement::ParYieldCurve};
+    for (Size h = 0; h < 4; ++h) {
+        // h: payer/receiver alternates, settlement changes every second case
+        const Swap::Type type = h % 2 == 0 ? Swap::Payer : Swap::Receiver;
+        const Settlement::Type settlementType = settlementTypes[h / 2];
+        const Settlement::Method settlementMethod = settlementMethods[h / 2];
         ext::shared_ptr<VanillaSwap> atmSwap = MakeVanillaSwap(5 * Years, vars.index)
                                                    .withEffectiveDate(startDate)
                                                    .withFixedLegTenor(1 * Years)
@@ -584,11 +594,14 @@ BOOST_AUTO_TEST_CASE(testVegaAtTheMoneyZeroVolatility) {
                     vars.termStructure, tinyVol, Actual365Fixed(), displacement);
             }
             auto exercise = ext::make_shared<EuropeanExercise>(exerciseDate);
-            auto atmZero = ext::make_shared<Swaption>(atmSwap, exercise);
+            auto atmZero = ext::make_shared<Swaption>(
+                atmSwap, exercise, settlementType, settlementMethod);
             atmZero->setPricingEngine(zeroEngine);
-            auto atmTiny = ext::make_shared<Swaption>(atmSwap, exercise);
+            auto atmTiny = ext::make_shared<Swaption>(
+                atmSwap, exercise, settlementType, settlementMethod);
             atmTiny->setPricingEngine(tinyEngine);
-            auto otmSwaption = ext::make_shared<Swaption>(otmSwap, exercise);
+            auto otmSwaption = ext::make_shared<Swaption>(
+                otmSwap, exercise, settlementType, settlementMethod);
             otmSwaption->setPricingEngine(zeroEngine);
             Real vegaZero = atmZero->result<Real>("vega");
             Real vegaTiny = atmTiny->result<Real>("vega");
