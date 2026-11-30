@@ -553,70 +553,95 @@ BOOST_AUTO_TEST_CASE(testVegaAtTheMoneyZeroVolatility) {
     const Volatility tiny = 1e-9;
     Date exerciseDate = vars.calendar.advance(vars.today, 1 * Years);
     Date startDate = vars.calendar.advance(exerciseDate, vars.settlementDays * Days);
-    // physical settlement, then cash settlement on the par yield curve
-    const Settlement::Type settlementTypes[] = {Settlement::Physical, Settlement::Cash};
-    const Settlement::Method settlementMethods[] = {Settlement::PhysicalOTC,
-                                                    Settlement::ParYieldCurve};
-    for (Size h = 0; h < 4; ++h) {
-        // h: payer/receiver alternates, settlement changes every second case
-        const Swap::Type type = h % 2 == 0 ? Swap::Payer : Swap::Receiver;
-        const Settlement::Type settlementType = settlementTypes[h / 2];
-        const Settlement::Method settlementMethod = settlementMethods[h / 2];
-        ext::shared_ptr<VanillaSwap> atmSwap = MakeVanillaSwap(5 * Years, vars.index)
-                                                   .withEffectiveDate(startDate)
-                                                   .withFixedLegTenor(1 * Years)
-                                                   .withFixedLegDayCount(vars.fixedDayCount)
-                                                   .withFloatingLegSpread(0.0)
-                                                   .withType(type);
-        ext::shared_ptr<VanillaSwap> otmSwap =
-            MakeVanillaSwap(5 * Years, vars.index)
-                .withEffectiveDate(startDate)
-                .withFixedLegTenor(1 * Years)
-                .withFixedLegDayCount(vars.fixedDayCount)
-                .withFixedRate(atmSwap->fixedRate() + (type == Swap::Payer ? 0.02 : -0.02))
-                .withFloatingLegSpread(0.0)
-                .withType(type);
+    // physical settlement, then cash settlement on the par yield curve with the
+    // discount-curve and the swap-rate annuity models (the model is ignored by
+    // physical settlement)
+    const Settlement::Type settlementTypes[] = {
+        Settlement::Physical, Settlement::Cash, Settlement::Cash};
+    const Settlement::Method settlementMethods[] = {
+        Settlement::PhysicalOTC, Settlement::ParYieldCurve, Settlement::ParYieldCurve};
+    const bool swapRateAnnuity[] = {false, false, true};
+    for (Size settlement = 0; settlement < 3; ++settlement) {
+        for (Swap::Type type : {Swap::Payer, Swap::Receiver}) {
+            const Settlement::Type settlementType = settlementTypes[settlement];
+            const Settlement::Method settlementMethod = settlementMethods[settlement];
+            const BlackSwaptionEngine::CashAnnuityModel blackModel =
+                swapRateAnnuity[settlement] ? BlackSwaptionEngine::SwapRate :
+                                              BlackSwaptionEngine::DiscountCurve;
+            const BachelierSwaptionEngine::CashAnnuityModel normalModel =
+                swapRateAnnuity[settlement] ? BachelierSwaptionEngine::SwapRate :
+                                              BachelierSwaptionEngine::DiscountCurve;
+            ext::shared_ptr<VanillaSwap> atmSwap = MakeVanillaSwap(5 * Years, vars.index)
+                                                       .withEffectiveDate(startDate)
+                                                       .withFixedLegTenor(1 * Years)
+                                                       .withFixedLegDayCount(vars.fixedDayCount)
+                                                       .withFloatingLegSpread(0.0)
+                                                       .withType(type);
+            ext::shared_ptr<VanillaSwap> otmSwap =
+                MakeVanillaSwap(5 * Years, vars.index)
+                    .withEffectiveDate(startDate)
+                    .withFixedLegTenor(1 * Years)
+                    .withFixedLegDayCount(vars.fixedDayCount)
+                    .withFixedRate(atmSwap->fixedRate() + (type == Swap::Payer ? 0.02 : -0.02))
+                    .withFloatingLegSpread(0.0)
+                    .withType(type);
 
-        // engine 0: lognormal, 1: shifted lognormal, 2: normal
-        for (Size engineType = 0; engineType < 3; ++engineType) {
-            const Real displacement = engineType == 1 ? 0.01 : 0.0;
-            // the out-of-the-money swaption shares the zero-volatility engine
-            Handle<Quote> zeroVol(ext::make_shared<SimpleQuote>(0.0));
-            Handle<Quote> tinyVol(ext::make_shared<SimpleQuote>(tiny));
-            ext::shared_ptr<PricingEngine> zeroEngine, tinyEngine;
-            if (engineType == 2) {
-                zeroEngine = ext::make_shared<BachelierSwaptionEngine>(vars.termStructure, zeroVol);
-                tinyEngine = ext::make_shared<BachelierSwaptionEngine>(vars.termStructure, tinyVol);
-            } else {
-                zeroEngine = ext::make_shared<BlackSwaptionEngine>(
-                    vars.termStructure, zeroVol, Actual365Fixed(), displacement);
-                tinyEngine = ext::make_shared<BlackSwaptionEngine>(
-                    vars.termStructure, tinyVol, Actual365Fixed(), displacement);
+            // engine 0: lognormal, 1: shifted lognormal, 2: normal
+            for (Size engineType = 0; engineType < 3; ++engineType) {
+                const Real displacement = engineType == 1 ? 0.01 : 0.0;
+                // the out-of-the-money swaption shares the zero-volatility engine
+                Handle<Quote> zeroVol(ext::make_shared<SimpleQuote>(0.0));
+                Handle<Quote> tinyVol(ext::make_shared<SimpleQuote>(tiny));
+                ext::shared_ptr<PricingEngine> zeroEngine, tinyEngine;
+                if (engineType == 2) {
+                    zeroEngine = ext::make_shared<BachelierSwaptionEngine>(
+                        vars.termStructure, zeroVol, Actual365Fixed(), normalModel);
+                    tinyEngine = ext::make_shared<BachelierSwaptionEngine>(
+                        vars.termStructure, tinyVol, Actual365Fixed(), normalModel);
+                } else {
+                    zeroEngine = ext::make_shared<BlackSwaptionEngine>(
+                        vars.termStructure, zeroVol, Actual365Fixed(), displacement,
+                        blackModel);
+                    tinyEngine = ext::make_shared<BlackSwaptionEngine>(
+                        vars.termStructure, tinyVol, Actual365Fixed(), displacement,
+                        blackModel);
+                }
+                auto exercise = ext::make_shared<EuropeanExercise>(exerciseDate);
+                auto atmZero = ext::make_shared<Swaption>(
+                    atmSwap, exercise, settlementType, settlementMethod);
+                atmZero->setPricingEngine(zeroEngine);
+                auto atmTiny = ext::make_shared<Swaption>(
+                    atmSwap, exercise, settlementType, settlementMethod);
+                atmTiny->setPricingEngine(tinyEngine);
+                auto otmSwaption = ext::make_shared<Swaption>(
+                    otmSwap, exercise, settlementType, settlementMethod);
+                otmSwaption->setPricingEngine(zeroEngine);
+                Real vegaZero = atmZero->result<Real>("vega");
+                Real vegaTiny = atmTiny->result<Real>("vega");
+                const Real annuity = atmZero->result<Real>("annuity");
+                QL_CHECK_CLOSE_FRACTION(atmZero->result<Real>("strike"),
+                                        atmZero->result<Real>("atmForward"), 1e-10);
+                Real level = engineType == 2 ?
+                                 Real(1.0) :
+                                 Real(atmZero->result<Real>("atmForward") + displacement);
+                QL_CHECK_CLOSE(vegaZero,
+                               std::sqrt(atmZero->result<Real>("timeToExpiry")) * annuity *
+                                   level * phi0,
+                               1e-8);
+                BOOST_CHECK(value(vegaZero) > 0.0);
+                QL_CHECK_CLOSE(vegaZero, vegaTiny, 1e-6);
+                QL_CHECK_SMALL(otmSwaption->result<Real>("vega"), 1e-12);
+
+                // under cash settlement the annuity differs from the physical one,
+                // so the vega above is evaluated with the cash annuity
+                if (settlementType == Settlement::Cash) {
+                    auto physical = ext::make_shared<Swaption>(atmSwap, exercise);
+                    physical->setPricingEngine(zeroEngine);
+                    const Real physicalAnnuity = physical->result<Real>("annuity");
+                    BOOST_CHECK(value(std::fabs(annuity - physicalAnnuity)) >
+                                value(1e-9 * physicalAnnuity));
+                }
             }
-            auto exercise = ext::make_shared<EuropeanExercise>(exerciseDate);
-            auto atmZero = ext::make_shared<Swaption>(
-                atmSwap, exercise, settlementType, settlementMethod);
-            atmZero->setPricingEngine(zeroEngine);
-            auto atmTiny = ext::make_shared<Swaption>(
-                atmSwap, exercise, settlementType, settlementMethod);
-            atmTiny->setPricingEngine(tinyEngine);
-            auto otmSwaption = ext::make_shared<Swaption>(
-                otmSwap, exercise, settlementType, settlementMethod);
-            otmSwaption->setPricingEngine(zeroEngine);
-            Real vegaZero = atmZero->result<Real>("vega");
-            Real vegaTiny = atmTiny->result<Real>("vega");
-            QL_CHECK_CLOSE_FRACTION(atmZero->result<Real>("strike"),
-                                    atmZero->result<Real>("atmForward"), 1e-10);
-            Real level = engineType == 2 ?
-                             Real(1.0) :
-                             Real(atmZero->result<Real>("atmForward") + displacement);
-            QL_CHECK_CLOSE(vegaZero,
-                           std::sqrt(atmZero->result<Real>("timeToExpiry")) *
-                               atmZero->result<Real>("annuity") * level * phi0,
-                           1e-8);
-            BOOST_CHECK(value(vegaZero) > 0.0);
-            QL_CHECK_CLOSE(vegaZero, vegaTiny, 1e-6);
-            QL_CHECK_SMALL(otmSwaption->result<Real>("vega"), 1e-12);
         }
     }
 }
