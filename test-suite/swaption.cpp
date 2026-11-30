@@ -550,7 +550,8 @@ BOOST_AUTO_TEST_CASE(testVegaAtTheMoneyZeroVolatility) {
     // volatility and testCashSettledSwaptions checks the cash annuity through the
     // ratio of the cash-settled to the physically settled NPV with the swap-rate
     // annuity model; testCashAnnuityModelsDiffer checks that the cash annuity
-    // models give different annuities, so the cases below are not interchangeable.
+    // models give different annuities in the lognormal engine, so the lognormal
+    // cases below are not interchangeable.
     const Real phi0 = CumulativeNormalDistribution().derivative(0.0);
     const Volatility tiny = 1e-9;
     Date exerciseDate = vars.calendar.advance(vars.today, 1 * Years);
