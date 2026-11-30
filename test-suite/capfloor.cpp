@@ -50,6 +50,7 @@
 #include <ql/time/calendars/nullcalendar.hpp>
 #include <ql/time/daycounters/actual365fixed.hpp>
 #include <ql/quotes/simplequote.hpp>
+#include <numeric>
 
 using namespace QuantLib;
 using namespace boost::unit_test_framework;
@@ -1074,6 +1075,69 @@ BOOST_AUTO_TEST_CASE(testOptionLetsDeltaAtZeroVolatility) {
                             << "    calculated: " << deltas[n] << "\n"
                             << "    expected:   " << expected);
                 }
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testOptionLetsVegaAtZeroVolatility) {
+
+    BOOST_TEST_MESSAGE("Testing caplet/floorlet vega at zero volatility...");
+
+    CommonVars vars;
+
+    Date today = Settings::instance().evaluationDate();
+    Leg leg = vars.makeLeg(vars.settlement, 10);
+
+    // the optionlet vega at zero volatility is the right-limit as the volatility goes to 0+:
+    // positive at the money, 0 in or out of the money
+    Volatility tinyVol = 1.0e-9;
+    Rate otmItmStrikes[] = {0.03, 0.07};
+    CapFloor::Type types[] = {CapFloor::Cap, CapFloor::Floor};
+    bool lognormal[] = {true, false};
+
+    for (bool isLogNormal : lognormal) {
+        for (CapFloor::Type type : types) {
+            auto forwards = vars.makeCapFloor(type, leg, 0.05, 0.0, isLogNormal)
+                                ->result<std::vector<Real>>("optionletsAtmForward");
+
+            // one strike per optionlet, each equal to its own forward
+            std::vector<Rate> atmStrikes(forwards.begin(), forwards.end());
+            ext::shared_ptr<CapFloor> atm, atmTinyVol;
+            if (type == CapFloor::Cap) {
+                atm = ext::make_shared<Cap>(leg, atmStrikes);
+                atmTinyVol = ext::make_shared<Cap>(leg, atmStrikes);
+            } else {
+                atm = ext::make_shared<Floor>(leg, atmStrikes);
+                atmTinyVol = ext::make_shared<Floor>(leg, atmStrikes);
+            }
+            atm->setPricingEngine(isLogNormal ? vars.makeEngine(0.0)
+                                              : vars.makeBachelierEngine(0.0));
+            atmTinyVol->setPricingEngine(isLogNormal ? vars.makeEngine(tinyVol)
+                                                     : vars.makeBachelierEngine(tinyVol));
+            auto vegas = atm->result<std::vector<Real>>("optionletsVega");
+            auto tinyVolVegas = atmTinyVol->result<std::vector<Real>>("optionletsVega");
+
+            Size liveOptionlets = 0;
+            for (Size n = 0; n < leg.size(); ++n) {
+                auto coupon = ext::dynamic_pointer_cast<FloatingRateCoupon>(leg[n]);
+                if (coupon->fixingDate() > today) {
+                    ++liveOptionlets;
+                    BOOST_CHECK_GT(value(vegas[n]), 0.0);
+                    QL_CHECK_CLOSE(vegas[n], tinyVolVegas[n], 1.0e-6);
+                } else {
+                    QL_CHECK_SMALL(vegas[n], 1.0e-14);
+                }
+            }
+            BOOST_CHECK(liveOptionlets > 0);
+            QL_CHECK_CLOSE(atm->result<Real>("vega"),
+                           std::accumulate(vegas.begin(), vegas.end(), Real(0.0)), 1.0e-10);
+
+            for (Rate strike : otmItmStrikes) {
+                auto capFloor = vars.makeCapFloor(type, leg, strike, 0.0, isLogNormal);
+                auto otmVegas = capFloor->result<std::vector<Real>>("optionletsVega");
+                for (Size n = 0; n < leg.size(); ++n)
+                    QL_CHECK_SMALL(otmVegas[n], 1.0e-14);
             }
         }
     }

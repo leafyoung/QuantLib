@@ -533,9 +533,14 @@ BOOST_AUTO_TEST_CASE(testBachelierCalculatorZeroVolatilityGreeks) {
                        << "gammaForward=" << gammaForward << " gamma=" << gamma);
         }
 
-        // Vega should be zero (no vol sensitivity)  
-        if (std::fabs(vega) > tolerance) {
-            BOOST_ERROR("BachelierCalculator " << testCase.description 
+        // Vega is the right-limit as stdDev->0+: 0 away from the money,
+        // discount*sqrt(maturity)*phi(0) at the money.
+        if (close(testCase.strike, forward)) {
+            Real expectedAtmVega = discount * std::sqrt(maturity) *
+                CumulativeNormalDistribution().derivative(0.0);
+            QL_CHECK_CLOSE(vega, expectedAtmVega, 1e-10);
+        } else if (std::fabs(vega) > tolerance) {
+            BOOST_ERROR("BachelierCalculator " << testCase.description
                        << " vega should be zero with zero volatility: " << vega);
         }
 
@@ -594,6 +599,29 @@ BOOST_AUTO_TEST_CASE(testBachelierCalculatorZeroVolatilityGreeks) {
             BOOST_ERROR("BachelierCalculator "
                         << testCase.description
                         << " volga should be zero with zero volatility: " << volga);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testBachelierCalculatorZeroVolatilityAtTheMoneyVega) {
+    BOOST_TEST_MESSAGE("Testing BachelierCalculator at-the-money vega with zero volatility...");
+
+    // the vega is the right-limit as the volatility goes to 0+:
+    // discount*sqrt(maturity)*phi(0) at the money, 0 elsewhere
+    Real forward = 100.0;
+    Real discount = 0.95;
+    Real maturity = 2.5;
+    Real phi0 = CumulativeNormalDistribution().derivative(0.0);
+
+    for (Option::Type type : {Option::Call, Option::Put}) {
+        for (Real strike : std::vector<Real>{90.0, forward, 110.0}) {
+            auto payoff = ext::make_shared<PlainVanillaPayoff>(type, strike);
+            BachelierCalculator calc(payoff, forward, 0.0, discount);
+            if (close(strike, forward))
+                QL_CHECK_CLOSE(calc.vega(maturity),
+                               discount * std::sqrt(maturity) * phi0, 1e-10);
+            else
+                QL_CHECK_SMALL(calc.vega(maturity), 1e-14);
         }
     }
 }

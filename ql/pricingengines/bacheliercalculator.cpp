@@ -290,11 +290,11 @@ namespace QuantLib {
         // and n'(d) = -d*n(d)
         // Therefore: Vega = n(d) + σ*(-d*n(d))*(-d/σ) = n(d) + d²*n(d) = n(d)*(1 + d²) - (F-K)*n(d)*d/σ
         // Simplifying: Vega = n(d) for Bachelier model
-        
-        if (maturity <= QL_EPSILON || stdDev_ <= QL_EPSILON) {
-            return 0.0;
-        }
-        
+        //
+        // With stdDev_ = 0, n_d_ is phi(0) at the money and 0 elsewhere (see
+        // initialize()); the at-the-money price is linear in stdDev_, so
+        // its vega is nonzero there.
+
         return discount_ * std::sqrt(maturity) * n_d_;
     }
 
