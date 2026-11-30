@@ -417,18 +417,12 @@ BOOST_AUTO_TEST_CASE(testBlackCalculatorZeroVolatilityGreeks) {
                        << "gammaForward=" << gammaForward << " gamma=" << gamma);
         }
 
-        // Away from the money, vega should be zero (no vol sensitivity).
-        // At the money the Black price is linear in stdDev near 0, so the
-        // correct zero-vol vega is the nonzero discount*forward*phi(0)*
-        // sqrt(maturity), not zero.
-        if (close_enough(testCase.strike, forward)) {
+        // Vega is the right-limit as stdDev->0+: 0 away from the money,
+        // discount*forward*phi(0)*sqrt(maturity) at the money.
+        if (close(testCase.strike, forward)) {
             Real expectedAtmVega = discount * forward * std::sqrt(maturity) *
                 CumulativeNormalDistribution().derivative(0.0);
-            if (std::fabs(vega - expectedAtmVega) > tolerance) {
-                BOOST_ERROR("BlackCalculator " << testCase.description
-                           << " ATM vega with zero volatility should be "
-                           << expectedAtmVega << ", got " << vega);
-            }
+            QL_CHECK_CLOSE(vega, expectedAtmVega, 1e-10);
         } else if (std::fabs(vega) > tolerance) {
             BOOST_ERROR("BlackCalculator " << testCase.description
                        << " vega should be zero with zero volatility: " << vega);
@@ -496,70 +490,59 @@ BOOST_AUTO_TEST_CASE(testBlackCalculatorZeroVolatilityVegaNonVanillaPayoffs) {
     BOOST_TEST_MESSAGE(
         "Testing BlackCalculator ATM zero-volatility vega for non-vanilla payoffs...");
 
-    // Regression test: the ATM zero-stdDev vega of every StrikedTypePayoff
-    // type the (non-virtual, payoff-polymorphic) calculator supports must
-    // follow the general formula, not the plain-vanilla closed form
-    // discount*forward*phi(0)*sqrt(T). Checking
-    // against closed forms derived independently from the general formula
-    // (temp2 = DalphaDsigma*forward + DbetaDsigma*x, with temp=0 at the
-    // degenerate ATM limit), not from the production code itself.
+    // Closed forms from the general formula with temp = 0:
+    // vega = discount*sqrt(T)*0.5*(DalphaDd1_*forward - DbetaDd2_*x_).
     Real forward = 100.0;
     Real discount = 0.97;
     Real maturity = 2.0;
     Real stdDev = 0.0;
+    Real cashPayoff = 15.0;
     Real phi0 = CumulativeNormalDistribution().derivative(0.0);
-    Real tolerance = 1e-10;
+    Real scale = discount * std::sqrt(maturity) * phi0;
 
-    // CashOrNothingPayoff: DalphaDd1_=0, DbetaDd2_=+-n_d2_, x_=cashPayoff.
-    // vega = discount*sqrt(T)*0.5*(0*forward - DbetaDd2_*cashPayoff).
-    {
-        Real cashPayoff = 15.0;
-        auto payoff = ext::make_shared<CashOrNothingPayoff>(Option::Call, forward, cashPayoff);
-        BlackCalculator calc(payoff, forward, stdDev, discount);
-        Real expected = -0.5 * discount * std::sqrt(maturity) * phi0 * cashPayoff;
-        Real calculated = calc.vega(maturity);
-        if (std::fabs(calculated - expected) > tolerance) {
-            BOOST_ERROR("BlackCalculator ATM zero-vol vega for CashOrNothingPayoff "
-                        "Call: expected " << expected << ", got " << calculated);
-        }
-    }
-    {
-        Real cashPayoff = 15.0;
-        auto payoff = ext::make_shared<CashOrNothingPayoff>(Option::Put, forward, cashPayoff);
-        BlackCalculator calc(payoff, forward, stdDev, discount);
-        Real expected = 0.5 * discount * std::sqrt(maturity) * phi0 * cashPayoff;
-        Real calculated = calc.vega(maturity);
-        if (std::fabs(calculated - expected) > tolerance) {
-            BOOST_ERROR("BlackCalculator ATM zero-vol vega for CashOrNothingPayoff "
-                        "Put: expected " << expected << ", got " << calculated);
-        }
-    }
+    struct Case {
+        ext::shared_ptr<StrikedTypePayoff> payoff;
+        Real expected;
+    };
+    std::vector<Case> cases = {
+        {ext::make_shared<CashOrNothingPayoff>(Option::Call, forward, cashPayoff),
+         -0.5 * scale * cashPayoff},
+        {ext::make_shared<CashOrNothingPayoff>(Option::Put, forward, cashPayoff),
+         0.5 * scale * cashPayoff},
+        {ext::make_shared<AssetOrNothingPayoff>(Option::Call, forward),
+         0.5 * scale * forward},
+        {ext::make_shared<AssetOrNothingPayoff>(Option::Put, forward),
+         -0.5 * scale * forward},
+        {ext::make_shared<GapPayoff>(Option::Call, forward, 95.0),
+         0.5 * scale * (forward + 95.0)},
+        {ext::make_shared<GapPayoff>(Option::Put, forward, 95.0),
+         0.5 * scale * (forward + 95.0)}};
 
-    // AssetOrNothingPayoff: DalphaDd1_=+-n_d1_, DbetaDd2_=0, x_=strike_
-    // (==forward_ at the money).
-    // vega = discount*sqrt(T)*0.5*DalphaDd1_*forward.
-    {
-        auto payoff = ext::make_shared<AssetOrNothingPayoff>(Option::Call, forward);
-        BlackCalculator calc(payoff, forward, stdDev, discount);
-        Real expected = 0.5 * discount * std::sqrt(maturity) * phi0 * forward;
-        Real calculated = calc.vega(maturity);
-        if (std::fabs(calculated - expected) > tolerance) {
-            BOOST_ERROR("BlackCalculator ATM zero-vol vega for AssetOrNothingPayoff "
-                        "Call: expected " << expected << ", got " << calculated);
-        }
-    }
-    {
-        auto payoff = ext::make_shared<AssetOrNothingPayoff>(Option::Put, forward);
-        BlackCalculator calc(payoff, forward, stdDev, discount);
-        Real expected = -0.5 * discount * std::sqrt(maturity) * phi0 * forward;
-        Real calculated = calc.vega(maturity);
-        if (std::fabs(calculated - expected) > tolerance) {
-            BOOST_ERROR("BlackCalculator ATM zero-vol vega for AssetOrNothingPayoff "
-                        "Put: expected " << expected << ", got " << calculated);
-        }
+    for (const auto& c : cases) {
+        BlackCalculator calc(c.payoff, forward, stdDev, discount);
+        QL_CHECK_CLOSE(calc.vega(maturity), c.expected, 1e-10);
     }
 }
 
+BOOST_AUTO_TEST_CASE(testBlackCalculatorVegaAtStdDevEpsilon) {
+    BOOST_TEST_MESSAGE("Testing BlackCalculator vega at stdDev equal to QL_EPSILON...");
+
+    // At stdDev == QL_EPSILON the constructor takes the general branch, so the vega is
+    // discount*sqrt(T)*F*n(d1) with d1 = log(F/K)/stdDev + stdDev/2, whether strike and
+    // forward are equal or one ulp apart (the latter is close() but not equal).
+    Real forward = 1.0;
+    Real discount = 0.95;
+    Real maturity = 2.5;
+    Real stdDev = QL_EPSILON;
+    for (Real strike : std::vector<Real>{forward, forward + QL_EPSILON}) {
+        Real d1 = std::log(forward / strike) / stdDev + 0.5 * stdDev;
+        Real expected = discount * std::sqrt(maturity) * forward *
+                        CumulativeNormalDistribution().derivative(d1);
+        BlackCalculator calc(ext::make_shared<PlainVanillaPayoff>(Option::Call, strike), forward,
+                             stdDev, discount);
+        QL_CHECK_CLOSE(calc.vega(maturity), expected, 1e-10);
+    }
+}
 
 BOOST_AUTO_TEST_SUITE_END()
 
