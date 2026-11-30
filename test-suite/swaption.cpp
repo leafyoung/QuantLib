@@ -548,7 +548,8 @@ BOOST_AUTO_TEST_CASE(testVegaAtTheMoneyZeroVolatility) {
     // forward in the expected value are read from the same engine results;
     // testVega checks the vega against a finite difference of the NPV at positive
     // volatility and testCashSettledSwaptions checks the cash annuity through the
-    // ratio of the cash-settled to the physically settled NPV.
+    // ratio of the cash-settled to the physically settled NPV. Here the cash and
+    // swap-rate annuities are only checked to differ from the other annuities.
     const Real phi0 = CumulativeNormalDistribution().derivative(0.0);
     const Volatility tiny = 1e-9;
     Date exerciseDate = vars.calendar.advance(vars.today, 1 * Years);
@@ -586,6 +587,38 @@ BOOST_AUTO_TEST_CASE(testVegaAtTheMoneyZeroVolatility) {
                     .withFloatingLegSpread(0.0)
                     .withType(type);
 
+            auto exercise = ext::make_shared<EuropeanExercise>(exerciseDate);
+
+            // the cash annuity differs from the physical one and, under cash
+            // settlement, the swap-rate model gives a different annuity than the
+            // discount-curve model, so the vega below uses the annuity of its setup
+            if (settlementType == Settlement::Cash) {
+                Handle<Quote> flatVol(ext::make_shared<SimpleQuote>(0.0));
+                ext::shared_ptr<PricingEngine> engines[2];
+                engines[0] = ext::make_shared<BlackSwaptionEngine>(
+                    vars.termStructure, flatVol, Actual365Fixed(), 0.0, blackModel);
+                engines[1] = ext::make_shared<BlackSwaptionEngine>(
+                    vars.termStructure, flatVol, Actual365Fixed(), 0.0,
+                    BlackSwaptionEngine::DiscountCurve);
+                auto physical = ext::make_shared<Swaption>(atmSwap, exercise);
+                physical->setPricingEngine(engines[0]);
+                auto cash = ext::make_shared<Swaption>(
+                    atmSwap, exercise, settlementType, settlementMethod);
+                cash->setPricingEngine(engines[0]);
+                auto cashDiscountCurve = ext::make_shared<Swaption>(
+                    atmSwap, exercise, settlementType, settlementMethod);
+                cashDiscountCurve->setPricingEngine(engines[1]);
+                const Real physicalAnnuity = physical->result<Real>("annuity");
+                const Real cashAnnuity = cash->result<Real>("annuity");
+                BOOST_CHECK(value(std::fabs(cashAnnuity - physicalAnnuity)) >
+                            value(1e-9 * physicalAnnuity));
+                if (swapRateAnnuity[settlement]) {
+                    BOOST_CHECK(
+                        value(std::fabs(cashAnnuity - cashDiscountCurve->result<Real>("annuity"))) >
+                        value(1e-9 * physicalAnnuity));
+                }
+            }
+
             // engine 0: lognormal, 1: shifted lognormal, 2: normal
             for (Size engineType = 0; engineType < 3; ++engineType) {
                 const Real displacement = engineType == 1 ? 0.01 : 0.0;
@@ -606,7 +639,6 @@ BOOST_AUTO_TEST_CASE(testVegaAtTheMoneyZeroVolatility) {
                         vars.termStructure, tinyVol, Actual365Fixed(), displacement,
                         blackModel);
                 }
-                auto exercise = ext::make_shared<EuropeanExercise>(exerciseDate);
                 auto atmZero = ext::make_shared<Swaption>(
                     atmSwap, exercise, settlementType, settlementMethod);
                 atmZero->setPricingEngine(zeroEngine);
@@ -631,16 +663,6 @@ BOOST_AUTO_TEST_CASE(testVegaAtTheMoneyZeroVolatility) {
                 BOOST_CHECK(value(vegaZero) > 0.0);
                 QL_CHECK_CLOSE(vegaZero, vegaTiny, 1e-6);
                 QL_CHECK_SMALL(otmSwaption->result<Real>("vega"), 1e-12);
-
-                // under cash settlement the annuity differs from the physical one,
-                // so the vega above is evaluated with the cash annuity
-                if (settlementType == Settlement::Cash) {
-                    auto physical = ext::make_shared<Swaption>(atmSwap, exercise);
-                    physical->setPricingEngine(zeroEngine);
-                    const Real physicalAnnuity = physical->result<Real>("annuity");
-                    BOOST_CHECK(value(std::fabs(annuity - physicalAnnuity)) >
-                                value(1e-9 * physicalAnnuity));
-                }
             }
         }
     }
