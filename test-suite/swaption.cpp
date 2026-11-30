@@ -623,8 +623,12 @@ BOOST_AUTO_TEST_CASE(testVegaAtTheMoneyZeroVolatility) {
                 Real vegaZero = atmZero->result<Real>("vega");
                 Real vegaTiny = atmTiny->result<Real>("vega");
                 const Real annuity = atmZero->result<Real>("annuity");
-                QL_CHECK_CLOSE_FRACTION(atmZero->result<Real>("strike"),
-                                        atmZero->result<Real>("atmForward"), 1e-10);
+                // the engine's at-the-money branch needs the strike to be close to the
+                // forward in the sense of close()
+                BOOST_CHECK_MESSAGE(
+                    close(atmZero->result<Real>("strike"), atmZero->result<Real>("atmForward")),
+                    "strike " << atmZero->result<Real>("strike") << " and forward "
+                              << atmZero->result<Real>("atmForward") << " are not close");
                 Real level = engineType == 2 ?
                                  Real(1.0) :
                                  Real(atmZero->result<Real>("atmForward") + displacement);
