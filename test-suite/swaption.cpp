@@ -42,6 +42,7 @@
 #include <ql/pricingengines/swap/discountingswapengine.hpp>
 #include <ql/utilities/dataformatters.hpp>
 #include <ql/quotes/simplequote.hpp>
+#include <ql/math/distributions/normaldistribution.hpp>
 
 using namespace QuantLib;
 using namespace boost::unit_test_framework;
@@ -551,7 +552,15 @@ BOOST_AUTO_TEST_CASE(testVegaAtTheMoneyZeroVolatility) {
                                                    .withFixedLegDayCount(vars.fixedDayCount)
                                                    .withFloatingLegSpread(0.0)
                                                    .withType(type);
-        Real vegaZero = vars.makeSwaption(atmSwap, exerciseDate, 0.0)->result<Real>("vega");
+        ext::shared_ptr<Swaption> atmZero = vars.makeSwaption(atmSwap, exerciseDate, 0.0);
+        Real vegaZero = atmZero->result<Real>("vega");
+        BOOST_CHECK(close(atmZero->result<Real>("strike"), atmZero->result<Real>("atmForward")));
+        Real phi0 = CumulativeNormalDistribution().derivative(0.0);
+        QL_CHECK_CLOSE(vegaZero,
+                       std::sqrt(atmZero->result<Real>("timeToExpiry")) *
+                           atmZero->result<Real>("annuity") *
+                           atmZero->result<Real>("atmForward") * phi0,
+                       1e-10);
         Real vegaTiny = vars.makeSwaption(atmSwap, exerciseDate, tiny)->result<Real>("vega");
         BOOST_CHECK_GT(vegaZero, 0.0);
         QL_CHECK_CLOSE(vegaZero, vegaTiny, 1e-6);
