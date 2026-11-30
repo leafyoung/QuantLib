@@ -292,13 +292,16 @@ namespace QuantLib {
         // Simplifying: Vega = n(d) for Bachelier model
         //
         // With stdDev_ = 0, n_d_ is phi(0) at the money and 0 elsewhere (see
-        // initialize()); the at-the-money price is linear in stdDev_, so
-        // its vega is nonzero there. alpha_ is 0 at the money only for
-        // CashOrNothingPayoff, whose vega -x*n(d)*d/sigma has d = 0 exactly:
-        // its right-limit is 0.
+        // initialize()). The right-limit of the vega at the money is then
+        // discount * sqrt(maturity) * DalphaDd_: +phi(0) for the vanilla, gap
+        // and asset-or-nothing call payoffs, -phi(0) for the asset-or-nothing
+        // put and 0 for the cash-or-nothing payoffs, whose DalphaDd_ is 0.
 
-        if (maturity <= QL_EPSILON || (stdDev_ < QL_EPSILON && alpha_ == 0.0))
+        if (maturity <= QL_EPSILON)
             return 0.0;
+
+        if (stdDev_ < QL_EPSILON)
+            return discount_ * std::sqrt(maturity) * DalphaDd_;
 
         return discount_ * std::sqrt(maturity) * n_d_;
     }

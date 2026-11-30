@@ -511,7 +511,11 @@ BOOST_AUTO_TEST_CASE(testBlackCalculatorZeroVolatilityVegaNonVanillaPayoffs) {
          0.5 * scale * cashPayoff},
         {ext::make_shared<AssetOrNothingPayoff>(Option::Call, forward),
          0.5 * scale * forward},
+        {ext::make_shared<AssetOrNothingPayoff>(Option::Put, forward),
+         -0.5 * scale * forward},
         {ext::make_shared<GapPayoff>(Option::Call, forward, 95.0),
+         0.5 * scale * (forward + 95.0)},
+        {ext::make_shared<GapPayoff>(Option::Put, forward, 95.0),
          0.5 * scale * (forward + 95.0)}};
 
     for (const auto& c : cases) {
