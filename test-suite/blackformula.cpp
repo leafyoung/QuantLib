@@ -26,8 +26,8 @@
 #include <ql/pricingengines/blackformula.hpp>
 #include <ql/math/distributions/normaldistribution.hpp>
 #include <cmath>
-#include <vector>
 #include <iomanip>
+#include <vector>
 
 using namespace QuantLib;
 using namespace boost::unit_test_framework;

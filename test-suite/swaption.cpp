@@ -41,8 +41,8 @@
 #include <ql/pricingengines/swaption/blackswaptionengine.hpp>
 #include <ql/pricingengines/swap/discountingswapengine.hpp>
 #include <ql/utilities/dataformatters.hpp>
-#include <ql/quotes/simplequote.hpp>
 #include <ql/math/distributions/normaldistribution.hpp>
+#include <ql/quotes/simplequote.hpp>
 
 using namespace QuantLib;
 using namespace boost::unit_test_framework;
@@ -567,29 +567,28 @@ BOOST_AUTO_TEST_CASE(testVegaAtTheMoneyZeroVolatility) {
         // engine 0: lognormal, 1: shifted lognormal, 2: normal
         for (Size engineType = 0; engineType < 3; ++engineType) {
             const Real displacement = engineType == 1 ? 0.01 : 0.0;
-            ext::shared_ptr<Swaption> otmSwaption;
-            const Volatility vols[] = {0.0, tiny};
-            ext::shared_ptr<Swaption> atmSwaptions[2];
-            for (Size k = 0; k < 2; ++k) {
-                Handle<Quote> vol(ext::make_shared<SimpleQuote>(vols[k]));
-                ext::shared_ptr<PricingEngine> engine;
-                if (engineType == 2)
-                    engine = ext::make_shared<BachelierSwaptionEngine>(vars.termStructure, vol);
-                else
-                    engine = ext::make_shared<BlackSwaptionEngine>(
-                        vars.termStructure, vol, Actual365Fixed(), displacement);
-                atmSwaptions[k] = ext::make_shared<Swaption>(
-                    atmSwap, ext::make_shared<EuropeanExercise>(exerciseDate));
-                atmSwaptions[k]->setPricingEngine(engine);
-                if (k == 0) {
-                    otmSwaption = ext::make_shared<Swaption>(
-                        otmSwap, ext::make_shared<EuropeanExercise>(exerciseDate));
-                    otmSwaption->setPricingEngine(engine);
-                }
+            // the out-of-the-money swaption shares the zero-volatility engine
+            Handle<Quote> zeroVol(ext::make_shared<SimpleQuote>(0.0));
+            Handle<Quote> tinyVol(ext::make_shared<SimpleQuote>(tiny));
+            ext::shared_ptr<PricingEngine> zeroEngine, tinyEngine;
+            if (engineType == 2) {
+                zeroEngine = ext::make_shared<BachelierSwaptionEngine>(vars.termStructure, zeroVol);
+                tinyEngine = ext::make_shared<BachelierSwaptionEngine>(vars.termStructure, tinyVol);
+            } else {
+                zeroEngine = ext::make_shared<BlackSwaptionEngine>(
+                    vars.termStructure, zeroVol, Actual365Fixed(), displacement);
+                tinyEngine = ext::make_shared<BlackSwaptionEngine>(
+                    vars.termStructure, tinyVol, Actual365Fixed(), displacement);
             }
-            const ext::shared_ptr<Swaption>& atmZero = atmSwaptions[0];
+            auto exercise = ext::make_shared<EuropeanExercise>(exerciseDate);
+            auto atmZero = ext::make_shared<Swaption>(atmSwap, exercise);
+            atmZero->setPricingEngine(zeroEngine);
+            auto atmTiny = ext::make_shared<Swaption>(atmSwap, exercise);
+            atmTiny->setPricingEngine(tinyEngine);
+            auto otmSwaption = ext::make_shared<Swaption>(otmSwap, exercise);
+            otmSwaption->setPricingEngine(zeroEngine);
             Real vegaZero = atmZero->result<Real>("vega");
-            Real vegaTiny = atmSwaptions[1]->result<Real>("vega");
+            Real vegaTiny = atmTiny->result<Real>("vega");
             QL_CHECK_CLOSE_FRACTION(atmZero->result<Real>("strike"),
                                     atmZero->result<Real>("atmForward"), 1e-12);
             Real level = engineType == 2 ?
