@@ -544,9 +544,10 @@ BOOST_AUTO_TEST_CASE(testVegaAtTheMoneyZeroVolatility) {
     // positive volatility; away from the money it stays zero. The limit is
     // annuity*sqrt(T)*(forward + displacement)*phi(0) for lognormal volatility
     // and annuity*sqrt(T)*phi(0) for normal volatility.
-    // The annuity, time to expiry and forward in the expected value are read from
-    // the same engine results; testVega checks the vega against a finite
-    // difference of the NPV at positive volatility.
+    // The annuity (the cash annuity under cash settlement), time to expiry and
+    // forward in the expected value are read from the same engine results;
+    // testVega checks the vega against a finite difference of the NPV at positive
+    // volatility and testCashSettledSwaptions checks the cash annuity.
     const Real phi0 = CumulativeNormalDistribution().derivative(0.0);
     const Volatility tiny = 1e-9;
     Date exerciseDate = vars.calendar.advance(vars.today, 1 * Years);
@@ -556,6 +557,7 @@ BOOST_AUTO_TEST_CASE(testVegaAtTheMoneyZeroVolatility) {
     const Settlement::Method settlementMethods[] = {Settlement::PhysicalOTC,
                                                     Settlement::ParYieldCurve};
     for (Size h = 0; h < 4; ++h) {
+        // h: payer/receiver alternates, settlement changes every second case
         const Swap::Type type = h % 2 == 0 ? Swap::Payer : Swap::Receiver;
         const Settlement::Type settlementType = settlementTypes[h / 2];
         const Settlement::Method settlementMethod = settlementMethods[h / 2];
