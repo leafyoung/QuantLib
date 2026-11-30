@@ -549,8 +549,8 @@ BOOST_AUTO_TEST_CASE(testVegaAtTheMoneyZeroVolatility) {
     // testVega checks the vega against a finite difference of the NPV at positive
     // volatility and testCashSettledSwaptions checks the cash annuity through the
     // ratio of the cash-settled to the physically settled NPV with the swap-rate
-    // annuity model. Here the discount-curve and swap-rate cash annuities are only
-    // checked to differ from the physical annuity and from each other.
+    // annuity model; testCashAnnuityModelsDiffer checks that the cash annuity
+    // models give different annuities, so the cases below are not interchangeable.
     const Real phi0 = CumulativeNormalDistribution().derivative(0.0);
     const Volatility tiny = 1e-9;
     Date exerciseDate = vars.calendar.advance(vars.today, 1 * Years);
@@ -589,38 +589,6 @@ BOOST_AUTO_TEST_CASE(testVegaAtTheMoneyZeroVolatility) {
                     .withType(type);
 
             auto exercise = ext::make_shared<EuropeanExercise>(exerciseDate);
-
-            // The cash annuity differs from the physical one and, under cash
-            // settlement, the swap-rate model gives a different annuity than the
-            // discount-curve model. The annuity does not depend on the swap type, so
-            // this is checked once per setup.
-            if (settlementType == Settlement::Cash && type == Swap::Payer) {
-                const Real minDifference = 1e-9;
-                Handle<Quote> flatVol(ext::make_shared<SimpleQuote>(0.0));
-                auto setupEngine = ext::make_shared<BlackSwaptionEngine>(
-                    vars.termStructure, flatVol, Actual365Fixed(), 0.0, blackModel);
-                // physical settlement ignores the annuity model
-                auto physical = ext::make_shared<Swaption>(atmSwap, exercise);
-                physical->setPricingEngine(setupEngine);
-                auto cash = ext::make_shared<Swaption>(
-                    atmSwap, exercise, settlementType, settlementMethod);
-                cash->setPricingEngine(setupEngine);
-                const Real physicalAnnuity = physical->result<Real>("annuity");
-                const Real cashAnnuity = cash->result<Real>("annuity");
-                BOOST_CHECK(value(std::fabs(cashAnnuity - physicalAnnuity)) >
-                            value(minDifference * physicalAnnuity));
-                if (swapRateAnnuity[settlement]) {
-                    auto discountCurveEngine = ext::make_shared<BlackSwaptionEngine>(
-                        vars.termStructure, flatVol, Actual365Fixed(), 0.0,
-                        BlackSwaptionEngine::DiscountCurve);
-                    auto cashDiscountCurve = ext::make_shared<Swaption>(
-                        atmSwap, exercise, settlementType, settlementMethod);
-                    cashDiscountCurve->setPricingEngine(discountCurveEngine);
-                    BOOST_CHECK(
-                        value(std::fabs(cashAnnuity - cashDiscountCurve->result<Real>("annuity"))) >
-                        value(minDifference * physicalAnnuity));
-                }
-            }
 
             // engine 0: lognormal, 1: shifted lognormal, 2: normal
             for (Size engineType = 0; engineType < 3; ++engineType) {
@@ -667,6 +635,49 @@ BOOST_AUTO_TEST_CASE(testVegaAtTheMoneyZeroVolatility) {
                 QL_CHECK_CLOSE(vegaZero, vegaTiny, 1e-6);
                 QL_CHECK_SMALL(otmSwaption->result<Real>("vega"), 1e-12);
             }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testCashAnnuityModelsDiffer) {
+
+    BOOST_TEST_MESSAGE("Testing that the cash annuity models give different annuities...");
+
+    CommonVars vars;
+
+    // The annuity does not depend on the volatility or on the swap type.
+    Date exerciseDate = vars.calendar.advance(vars.today, 1 * Years);
+    Date startDate = vars.calendar.advance(exerciseDate, vars.settlementDays * Days);
+    ext::shared_ptr<VanillaSwap> swap = MakeVanillaSwap(5 * Years, vars.index)
+                                            .withEffectiveDate(startDate)
+                                            .withFixedLegTenor(1 * Years)
+                                            .withFixedLegDayCount(vars.fixedDayCount)
+                                            .withFloatingLegSpread(0.0);
+    auto exercise = ext::make_shared<EuropeanExercise>(exerciseDate);
+    Handle<Quote> vol(ext::make_shared<SimpleQuote>(0.20));
+
+    Real annuities[3];
+    // physical, cash with the discount-curve model, cash with the swap-rate model
+    const Settlement::Type settlementTypes[] = {
+        Settlement::Physical, Settlement::Cash, Settlement::Cash};
+    const Settlement::Method settlementMethods[] = {
+        Settlement::PhysicalOTC, Settlement::ParYieldCurve, Settlement::ParYieldCurve};
+    const BlackSwaptionEngine::CashAnnuityModel models[] = {
+        BlackSwaptionEngine::DiscountCurve, BlackSwaptionEngine::DiscountCurve,
+        BlackSwaptionEngine::SwapRate};
+    for (Size i = 0; i < 3; ++i) {
+        auto swaption =
+            ext::make_shared<Swaption>(swap, exercise, settlementTypes[i], settlementMethods[i]);
+        swaption->setPricingEngine(ext::make_shared<BlackSwaptionEngine>(
+            vars.termStructure, vol, Actual365Fixed(), 0.0, models[i]));
+        annuities[i] = swaption->result<Real>("annuity");
+    }
+
+    const Real minRelativeDifference = 1e-9;
+    for (Size i = 0; i < 3; ++i) {
+        for (Size j = i + 1; j < 3; ++j) {
+            BOOST_CHECK(value(std::fabs(annuities[i] - annuities[j])) >
+                        value(minRelativeDifference * annuities[0]));
         }
     }
 }
