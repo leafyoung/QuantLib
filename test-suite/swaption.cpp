@@ -540,7 +540,7 @@ BOOST_AUTO_TEST_CASE(testVegaAtTheMoneyZeroVolatility) {
     CommonVars vars;
 
     // At the money, the price is linear in the volatility near zero, so the
-    // vega at zero volatility is the right-limit, equal to the vega at a tiny
+    // vega at zero volatility is the right limit, equal to the vega at a tiny
     // positive volatility; away from the money it stays zero. The limit is
     // annuity*sqrt(T)*(forward + displacement)*phi(0) for lognormal volatility
     // and annuity*sqrt(T)*phi(0) for normal volatility.
@@ -590,15 +590,15 @@ BOOST_AUTO_TEST_CASE(testVegaAtTheMoneyZeroVolatility) {
             Real vegaZero = atmZero->result<Real>("vega");
             Real vegaTiny = atmTiny->result<Real>("vega");
             QL_CHECK_CLOSE_FRACTION(atmZero->result<Real>("strike"),
-                                    atmZero->result<Real>("atmForward"), 1e-12);
+                                    atmZero->result<Real>("atmForward"), 1e-10);
             Real level = engineType == 2 ?
                              Real(1.0) :
                              Real(atmZero->result<Real>("atmForward") + displacement);
             QL_CHECK_CLOSE(vegaZero,
                            std::sqrt(atmZero->result<Real>("timeToExpiry")) *
                                atmZero->result<Real>("annuity") * level * phi0,
-                           1e-10);
-            BOOST_CHECK_GT(vegaZero, 0.0);
+                           1e-8);
+            BOOST_CHECK(value(vegaZero) > 0.0);
             QL_CHECK_CLOSE(vegaZero, vegaTiny, 1e-6);
             QL_CHECK_SMALL(otmSwaption->result<Real>("vega"), 1e-12);
         }

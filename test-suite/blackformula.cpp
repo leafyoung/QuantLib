@@ -812,9 +812,10 @@ BOOST_AUTO_TEST_CASE(testImpliedStdDevChambersAtTheMoneyZeroAtmPrice) {
     BOOST_TEST_MESSAGE("Testing Chambers implied stdDev at the money with zero "
                        "ATM price...");
 
-    // With an ATM price of 0 the Brenner-Subrahmanyam seed is 0, and the
-    // stdDev derivative at the money is discount-free forward*phi(0), so the
-    // first-order step returns blackPrice / (forward * phi(0)).
+    // With an ATM price of 0 the Brenner-Subrahmanyam seed is 0 and the second
+    // derivative at stdDev 0 is exactly 0, so the first-order step is taken. The
+    // derivative at the money is forward*phi(0) for the discounted price divided
+    // by the discount, giving blackPrice / discount / (forward * phi(0)).
     Real forward = 100.0, discount = 0.95;
     Real phi0 = CumulativeNormalDistribution().derivative(0.0);
     for (Option::Type type : {Option::Call, Option::Put}) {
