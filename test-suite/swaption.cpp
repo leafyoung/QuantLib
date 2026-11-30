@@ -548,8 +548,9 @@ BOOST_AUTO_TEST_CASE(testVegaAtTheMoneyZeroVolatility) {
     // forward in the expected value are read from the same engine results;
     // testVega checks the vega against a finite difference of the NPV at positive
     // volatility and testCashSettledSwaptions checks the cash annuity through the
-    // ratio of the cash-settled to the physically settled NPV. Here the cash and
-    // swap-rate annuities are only checked to differ from the other annuities.
+    // ratio of the cash-settled to the physically settled NPV with the swap-rate
+    // annuity model. Here the discount-curve and swap-rate cash annuities are only
+    // checked to differ from the physical annuity and from each other.
     const Real phi0 = CumulativeNormalDistribution().derivative(0.0);
     const Volatility tiny = 1e-9;
     Date exerciseDate = vars.calendar.advance(vars.today, 1 * Years);
@@ -589,33 +590,35 @@ BOOST_AUTO_TEST_CASE(testVegaAtTheMoneyZeroVolatility) {
 
             auto exercise = ext::make_shared<EuropeanExercise>(exerciseDate);
 
-            // the cash annuity differs from the physical one and, under cash
+            // The cash annuity differs from the physical one and, under cash
             // settlement, the swap-rate model gives a different annuity than the
-            // discount-curve model, so the vega below uses the annuity of its setup
-            if (settlementType == Settlement::Cash) {
+            // discount-curve model. The annuity does not depend on the swap type, so
+            // this is checked once per setup.
+            if (settlementType == Settlement::Cash && type == Swap::Payer) {
+                const Real minDifference = 1e-9;
                 Handle<Quote> flatVol(ext::make_shared<SimpleQuote>(0.0));
-                ext::shared_ptr<PricingEngine> engines[2];
-                engines[0] = ext::make_shared<BlackSwaptionEngine>(
+                auto setupEngine = ext::make_shared<BlackSwaptionEngine>(
                     vars.termStructure, flatVol, Actual365Fixed(), 0.0, blackModel);
-                engines[1] = ext::make_shared<BlackSwaptionEngine>(
-                    vars.termStructure, flatVol, Actual365Fixed(), 0.0,
-                    BlackSwaptionEngine::DiscountCurve);
+                // physical settlement ignores the annuity model
                 auto physical = ext::make_shared<Swaption>(atmSwap, exercise);
-                physical->setPricingEngine(engines[0]);
+                physical->setPricingEngine(setupEngine);
                 auto cash = ext::make_shared<Swaption>(
                     atmSwap, exercise, settlementType, settlementMethod);
-                cash->setPricingEngine(engines[0]);
-                auto cashDiscountCurve = ext::make_shared<Swaption>(
-                    atmSwap, exercise, settlementType, settlementMethod);
-                cashDiscountCurve->setPricingEngine(engines[1]);
+                cash->setPricingEngine(setupEngine);
                 const Real physicalAnnuity = physical->result<Real>("annuity");
                 const Real cashAnnuity = cash->result<Real>("annuity");
                 BOOST_CHECK(value(std::fabs(cashAnnuity - physicalAnnuity)) >
-                            value(1e-9 * physicalAnnuity));
+                            value(minDifference * physicalAnnuity));
                 if (swapRateAnnuity[settlement]) {
+                    auto discountCurveEngine = ext::make_shared<BlackSwaptionEngine>(
+                        vars.termStructure, flatVol, Actual365Fixed(), 0.0,
+                        BlackSwaptionEngine::DiscountCurve);
+                    auto cashDiscountCurve = ext::make_shared<Swaption>(
+                        atmSwap, exercise, settlementType, settlementMethod);
+                    cashDiscountCurve->setPricingEngine(discountCurveEngine);
                     BOOST_CHECK(
                         value(std::fabs(cashAnnuity - cashDiscountCurve->result<Real>("annuity"))) >
-                        value(1e-9 * physicalAnnuity));
+                        value(minDifference * physicalAnnuity));
                 }
             }
 
