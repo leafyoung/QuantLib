@@ -41,6 +41,7 @@
 #include <ql/pricingengines/swaption/blackswaptionengine.hpp>
 #include <ql/pricingengines/swap/discountingswapengine.hpp>
 #include <ql/utilities/dataformatters.hpp>
+#include <ql/math/distributions/normaldistribution.hpp>
 #include <ql/quotes/simplequote.hpp>
 
 using namespace QuantLib;
@@ -528,6 +529,78 @@ BOOST_AUTO_TEST_CASE(testVega) {
                     }
                 }
             }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testVegaAtTheMoneyZeroVolatility) {
+
+    BOOST_TEST_MESSAGE("Testing at-the-money swaption vega at zero volatility...");
+
+    CommonVars vars;
+
+    // At the money, the price is linear in the volatility near zero, so the
+    // vega at zero volatility is the right limit, equal to the vega at a tiny
+    // positive volatility; away from the money it stays zero. The limit is
+    // annuity*sqrt(T)*(forward + displacement)*phi(0) for lognormal volatility
+    // and annuity*sqrt(T)*phi(0) for normal volatility.
+    const Real phi0 = CumulativeNormalDistribution().derivative(0.0);
+    const Volatility tiny = 1e-9;
+    Date exerciseDate = vars.calendar.advance(vars.today, 1 * Years);
+    Date startDate = vars.calendar.advance(exerciseDate, vars.settlementDays * Days);
+    for (Swap::Type type : {Swap::Payer, Swap::Receiver}) {
+        ext::shared_ptr<VanillaSwap> atmSwap = MakeVanillaSwap(5 * Years, vars.index)
+                                                   .withEffectiveDate(startDate)
+                                                   .withFixedLegTenor(1 * Years)
+                                                   .withFixedLegDayCount(vars.fixedDayCount)
+                                                   .withFloatingLegSpread(0.0)
+                                                   .withType(type);
+        ext::shared_ptr<VanillaSwap> otmSwap =
+            MakeVanillaSwap(5 * Years, vars.index)
+                .withEffectiveDate(startDate)
+                .withFixedLegTenor(1 * Years)
+                .withFixedLegDayCount(vars.fixedDayCount)
+                .withFixedRate(atmSwap->fixedRate() + (type == Swap::Payer ? 0.02 : -0.02))
+                .withFloatingLegSpread(0.0)
+                .withType(type);
+
+        // engine 0: lognormal, 1: shifted lognormal, 2: normal
+        for (Size engineType = 0; engineType < 3; ++engineType) {
+            const Real displacement = engineType == 1 ? 0.01 : 0.0;
+            // the out-of-the-money swaption shares the zero-volatility engine
+            Handle<Quote> zeroVol(ext::make_shared<SimpleQuote>(0.0));
+            Handle<Quote> tinyVol(ext::make_shared<SimpleQuote>(tiny));
+            ext::shared_ptr<PricingEngine> zeroEngine, tinyEngine;
+            if (engineType == 2) {
+                zeroEngine = ext::make_shared<BachelierSwaptionEngine>(vars.termStructure, zeroVol);
+                tinyEngine = ext::make_shared<BachelierSwaptionEngine>(vars.termStructure, tinyVol);
+            } else {
+                zeroEngine = ext::make_shared<BlackSwaptionEngine>(
+                    vars.termStructure, zeroVol, Actual365Fixed(), displacement);
+                tinyEngine = ext::make_shared<BlackSwaptionEngine>(
+                    vars.termStructure, tinyVol, Actual365Fixed(), displacement);
+            }
+            auto exercise = ext::make_shared<EuropeanExercise>(exerciseDate);
+            auto atmZero = ext::make_shared<Swaption>(atmSwap, exercise);
+            atmZero->setPricingEngine(zeroEngine);
+            auto atmTiny = ext::make_shared<Swaption>(atmSwap, exercise);
+            atmTiny->setPricingEngine(tinyEngine);
+            auto otmSwaption = ext::make_shared<Swaption>(otmSwap, exercise);
+            otmSwaption->setPricingEngine(zeroEngine);
+            Real vegaZero = atmZero->result<Real>("vega");
+            Real vegaTiny = atmTiny->result<Real>("vega");
+            QL_CHECK_CLOSE_FRACTION(atmZero->result<Real>("strike"),
+                                    atmZero->result<Real>("atmForward"), 1e-10);
+            Real level = engineType == 2 ?
+                             Real(1.0) :
+                             Real(atmZero->result<Real>("atmForward") + displacement);
+            QL_CHECK_CLOSE(vegaZero,
+                           std::sqrt(atmZero->result<Real>("timeToExpiry")) *
+                               atmZero->result<Real>("annuity") * level * phi0,
+                           1e-8);
+            BOOST_CHECK(value(vegaZero) > 0.0);
+            QL_CHECK_CLOSE(vegaZero, vegaTiny, 1e-6);
+            QL_CHECK_SMALL(otmSwaption->result<Real>("vega"), 1e-12);
         }
     }
 }
