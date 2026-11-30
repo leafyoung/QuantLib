@@ -768,53 +768,30 @@ BOOST_AUTO_TEST_CASE(testBlackFormulaStdDevDerivativeAtTheMoneyZeroVol) {
         "Testing Black/Bachelier stdDev derivative (vega) at the money with "
         "zero volatility...");
 
-    // Away from the money the vega right-limit as stdDev->0+ is 0; exactly
-    // at the money the Black price is linear in stdDev near 0 (Bachelier:
-    // exactly linear for every stdDev>=0), so the correct zero-stdDev value
-    // is discount*forward*phi(0) (Black) / discount*phi(0) (Bachelier), not
-    // zero.
+    // Right-limit as stdDev->0+: 0 away from the money, discount*forward*phi(0)
+    // (Black) or discount*phi(0) (Bachelier) at the money.
     Real forward = 100.0, discount = 0.9;
     Real phi0 = CumulativeNormalDistribution().derivative(0.0);
+    Real blackAtm = discount * forward * phi0;
+    Real bachelierAtm = discount * phi0;
 
-    Real blackAtm = blackFormulaStdDevDerivative(forward, forward, 0.0, discount);
-    Real expectedBlackAtm = discount * forward * phi0;
-    if (std::fabs(blackAtm - expectedBlackAtm) > 1e-12) {
-        BOOST_ERROR("blackFormulaStdDevDerivative at the money with zero "
-                    "stdDev should be " << expectedBlackAtm
-                    << ", got " << blackAtm);
-    }
+    QL_CHECK_CLOSE(blackFormulaStdDevDerivative(forward, forward, 0.0, discount),
+                   blackAtm, 1e-10);
+    QL_CHECK_SMALL(blackFormulaStdDevDerivative(forward + 10.0, forward, 0.0, discount), 1e-12);
+    QL_CHECK_CLOSE(bachelierBlackFormulaStdDevDerivative(forward, forward, 0.0, discount),
+                   bachelierAtm, 1e-10);
+    QL_CHECK_SMALL(
+        bachelierBlackFormulaStdDevDerivative(forward + 10.0, forward, 0.0, discount), 1e-12);
 
-    Real blackOtm = blackFormulaStdDevDerivative(forward + 10.0, forward, 0.0, discount);
-    if (std::fabs(blackOtm) > 1e-12) {
-        BOOST_ERROR("blackFormulaStdDevDerivative away from the money with "
-                    "zero stdDev should be 0, got " << blackOtm);
-    }
+    // displaced Black: the money-ness is judged on the shifted forward and strike
+    QL_CHECK_CLOSE(blackFormulaStdDevDerivative(0.01, 0.01, 0.0, discount, 0.03),
+                   discount * 0.04 * phi0, 1e-10);
 
-    Real bachelierAtm =
-        bachelierBlackFormulaStdDevDerivative(forward, forward, 0.0, discount);
-    Real expectedBachelierAtm = discount * phi0;
-    if (std::fabs(bachelierAtm - expectedBachelierAtm) > 1e-12) {
-        BOOST_ERROR("bachelierBlackFormulaStdDevDerivative at the money "
-                    "with zero stdDev should be " << expectedBachelierAtm
-                    << ", got " << bachelierAtm);
-    }
-
-    Real bachelierOtm =
-        bachelierBlackFormulaStdDevDerivative(forward + 10.0, forward, 0.0, discount);
-    if (std::fabs(bachelierOtm) > 1e-12) {
-        BOOST_ERROR("bachelierBlackFormulaStdDevDerivative away from the "
-                    "money with zero stdDev should be 0, got " << bachelierOtm);
-    }
-
-    // continuity check: the ATM value at stdDev=0 should be the limit of
-    // the formula's own values at small positive stdDev
-    Real blackSmallStdDev = blackFormulaStdDevDerivative(forward, forward, 1e-6, discount);
-    if (std::fabs(blackSmallStdDev - expectedBlackAtm) > 1e-4) {
-        BOOST_ERROR("blackFormulaStdDevDerivative at the money is not "
-                    "continuous as stdDev->0: stdDev=0 gives "
-                    << expectedBlackAtm << ", stdDev=1e-6 gives "
-                    << blackSmallStdDev);
-    }
+    // continuity with the values at small positive stdDev
+    QL_CHECK_CLOSE(blackFormulaStdDevDerivative(forward, forward, 1e-6, discount),
+                   blackAtm, 1e-6);
+    QL_CHECK_CLOSE(bachelierBlackFormulaStdDevDerivative(forward, forward, 1e-6, discount),
+                   bachelierAtm, 1e-6);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

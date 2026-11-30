@@ -291,14 +291,9 @@ namespace QuantLib {
         // Therefore: Vega = n(d) + σ*(-d*n(d))*(-d/σ) = n(d) + d²*n(d) = n(d)*(1 + d²) - (F-K)*n(d)*d/σ
         // Simplifying: Vega = n(d) for Bachelier model
         //
-        // n_d_ is already correct in the stdDev_==0 degenerate case (set at
-        // construction to phi(0) at the money, 0 away from it -- see the
-        // constructor), so no extra zero-stdDev special case is needed here.
-        // The Bachelier ATM price is exactly linear in stdDev, so the ATM
-        // vega is the nonzero discount_*sqrt(maturity)*phi(0) and any guard
-        // that returns a zero vega at the money would understate it.
-        // sqrt(maturity) alone
-        // already sends this to 0 as maturity->0.
+        // With stdDev_ = 0, n_d_ is phi(0) at the money and 0 elsewhere (see
+        // initialize()); the at-the-money price is linear in stdDev_, so
+        // its vega is nonzero there.
 
         return discount_ * std::sqrt(maturity) * n_d_;
     }
