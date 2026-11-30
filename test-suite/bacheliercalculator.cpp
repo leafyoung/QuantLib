@@ -611,7 +611,7 @@ BOOST_AUTO_TEST_CASE(testBachelierCalculatorVegaAtStdDevEpsilon) {
     Real discount = 0.95;
     Real maturity = 2.5;
     Real stdDev = QL_EPSILON;
-    for (Real strike : {forward, forward + QL_EPSILON}) {
+    for (Real strike : std::vector<Real>{forward, forward + QL_EPSILON}) {
         Real d = (forward - strike) / stdDev;
         Real expected = discount * std::sqrt(maturity) *
                         CumulativeNormalDistribution().derivative(d);
