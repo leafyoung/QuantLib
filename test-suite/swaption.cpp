@@ -547,7 +547,8 @@ BOOST_AUTO_TEST_CASE(testVegaAtTheMoneyZeroVolatility) {
     // The annuity (the cash annuity under cash settlement), time to expiry and
     // forward in the expected value are read from the same engine results;
     // testVega checks the vega against a finite difference of the NPV at positive
-    // volatility and testCashSettledSwaptions checks the cash annuity.
+    // volatility and testCashSettledSwaptions checks the cash annuity through the
+    // ratio of the cash-settled to the physically settled NPV.
     const Real phi0 = CumulativeNormalDistribution().derivative(0.0);
     const Volatility tiny = 1e-9;
     Date exerciseDate = vars.calendar.advance(vars.today, 1 * Years);
