@@ -618,6 +618,14 @@ BOOST_AUTO_TEST_CASE(testBachelierCalculatorVegaAtStdDevEpsilon) {
         BachelierCalculator calc(Option::Call, strike, forward, stdDev, discount);
         QL_CHECK_CLOSE(calc.vega(maturity), expected, 1e-10);
     }
+
+    // the general expression is payoff-agnostic from QL_EPSILON up: a cash-or-nothing
+    // payoff at the money gets the same vega, while below QL_EPSILON it is 0
+    BachelierCalculator cash(ext::make_shared<CashOrNothingPayoff>(Option::Call, forward, 15.0),
+                             forward, stdDev, discount);
+    QL_CHECK_CLOSE(cash.vega(maturity),
+                   discount * std::sqrt(maturity) * CumulativeNormalDistribution().derivative(0.0),
+                   1e-10);
 }
 
 BOOST_AUTO_TEST_CASE(testBachelierCalculatorZeroVolatilityAtTheMoneyVega) {
@@ -655,20 +663,20 @@ BOOST_AUTO_TEST_CASE(testBachelierCalculatorZeroVolatilityAtTheMoneyVegaDigitalP
         "Testing BachelierCalculator at-the-money vega with zero volatility for non-vanilla "
         "payoffs...");
 
-    // At the money d = (F-K)/stdDev = 0 exactly: the cash-or-nothing vega -x*n(d)*d/sigma is 0,
-    // while the asset-or-nothing and gap vegas are n(0)*discount*sqrt(T).
+    // At the money d = (F-K)/stdDev = 0 exactly: the cash-or-nothing vega -x*n(d)*d/sigma is 0;
+    // the vanilla, gap and asset-or-nothing call vegas are n(0)*discount*sqrt(T), and the
+    // asset-or-nothing put vega is -n(0)*discount*sqrt(T), as E[S 1{S<K}] = F N(-d) - sigma n(d).
     Real forward = 100.0, discount = 0.95, maturity = 2.5;
     Real atmVega = discount * std::sqrt(maturity) * CumulativeNormalDistribution().derivative(0.0);
     for (Option::Type type : {Option::Call, Option::Put}) {
         auto vega = [&](const ext::shared_ptr<StrikedTypePayoff>& payoff) -> Real {
             return BachelierCalculator(payoff, forward, 0.0, discount).vega(maturity);
         };
+        Real sign = type == Option::Call ? 1.0 : -1.0;
         QL_CHECK_SMALL(vega(ext::make_shared<CashOrNothingPayoff>(type, forward, 15.0)), 1e-14);
-        if (type == Option::Call) {
-            QL_CHECK_CLOSE(vega(ext::make_shared<AssetOrNothingPayoff>(type, forward)), atmVega,
-                           1e-10);
-            QL_CHECK_CLOSE(vega(ext::make_shared<GapPayoff>(type, forward, 95.0)), atmVega, 1e-10);
-        }
+        QL_CHECK_CLOSE(vega(ext::make_shared<AssetOrNothingPayoff>(type, forward)), sign * atmVega,
+                       1e-10);
+        QL_CHECK_CLOSE(vega(ext::make_shared<GapPayoff>(type, forward, 95.0)), atmVega, 1e-10);
     }
 }
 
