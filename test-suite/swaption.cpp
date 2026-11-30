@@ -532,6 +532,59 @@ BOOST_AUTO_TEST_CASE(testVega) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testBachelierEngineCashAnnuityModel) {
+
+    BOOST_TEST_MESSAGE("Testing the cash annuity model of the Bachelier swaption engine...");
+
+    CommonVars vars;
+
+    // The annuity does not depend on the volatility type: the normal engine must
+    // report the annuity of the lognormal engine under each cash annuity model,
+    // and the two cash annuity models must differ.
+    Date exerciseDate = vars.calendar.advance(vars.today, 1 * Years);
+    Date startDate = vars.calendar.advance(exerciseDate, vars.settlementDays * Days);
+    ext::shared_ptr<VanillaSwap> swap = MakeVanillaSwap(5 * Years, vars.index)
+                                            .withEffectiveDate(startDate)
+                                            .withFixedLegTenor(1 * Years)
+                                            .withFixedLegDayCount(vars.fixedDayCount)
+                                            .withFloatingLegSpread(0.0);
+    auto exercise = ext::make_shared<EuropeanExercise>(exerciseDate);
+    Handle<Quote> lognormalVol(ext::make_shared<SimpleQuote>(0.20));
+    Handle<Quote> normalVol(ext::make_shared<SimpleQuote>(0.005));
+
+    Real lognormalAnnuity[2], normalAnnuity[2];
+    const BlackSwaptionEngine::CashAnnuityModel lognormalModels[] = {
+        BlackSwaptionEngine::DiscountCurve, BlackSwaptionEngine::SwapRate};
+    const BachelierSwaptionEngine::CashAnnuityModel normalModels[] = {
+        BachelierSwaptionEngine::DiscountCurve, BachelierSwaptionEngine::SwapRate};
+    for (Size i = 0; i < 2; ++i) {
+        auto lognormal = ext::make_shared<Swaption>(
+            swap, exercise, Settlement::Cash, Settlement::ParYieldCurve);
+        lognormal->setPricingEngine(ext::make_shared<BlackSwaptionEngine>(
+            vars.termStructure, lognormalVol, Actual365Fixed(), 0.0, lognormalModels[i]));
+        lognormalAnnuity[i] = lognormal->result<Real>("annuity");
+
+        auto normal = ext::make_shared<Swaption>(
+            swap, exercise, Settlement::Cash, Settlement::ParYieldCurve);
+        normal->setPricingEngine(ext::make_shared<BachelierSwaptionEngine>(
+            vars.termStructure, normalVol, Actual365Fixed(), normalModels[i]));
+        normalAnnuity[i] = normal->result<Real>("annuity");
+
+        QL_CHECK_CLOSE(normalAnnuity[i], lognormalAnnuity[i], 1e-10);
+    }
+    BOOST_CHECK(value(std::fabs(lognormalAnnuity[0] - lognormalAnnuity[1])) >
+                value(1e-9 * lognormalAnnuity[0]));
+
+    // the constructor taking a volatility value behaves the same way
+    for (Size i = 0; i < 2; ++i) {
+        auto normal = ext::make_shared<Swaption>(
+            swap, exercise, Settlement::Cash, Settlement::ParYieldCurve);
+        normal->setPricingEngine(ext::make_shared<BachelierSwaptionEngine>(
+            vars.termStructure, 0.005, Actual365Fixed(), normalModels[i]));
+        QL_CHECK_CLOSE(normal->result<Real>("annuity"), lognormalAnnuity[i], 1e-10);
+    }
+}
+
 BOOST_AUTO_TEST_CASE(testCashSettledSwaptions) {
 
     BOOST_TEST_MESSAGE("Testing cash settled swaptions modified annuity...");

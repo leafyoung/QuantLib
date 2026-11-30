@@ -59,13 +59,13 @@ namespace QuantLib {
         const Handle<YieldTermStructure> &discountCurve, Volatility vol,
         const DayCounter &dc, CashAnnuityModel model)
     : detail::BlackStyleSwaptionEngine<detail::BachelierSpec>(discountCurve, vol,
-                                                              dc, model) {}
+                                                              dc, 0.0, model) {}
 
     BachelierSwaptionEngine::BachelierSwaptionEngine(
         const Handle<YieldTermStructure> &discountCurve,
         const Handle<Quote> &vol, const DayCounter &dc, CashAnnuityModel model)
     : detail::BlackStyleSwaptionEngine<detail::BachelierSpec>(discountCurve, vol,
-                                                              dc, model) {}
+                                                              dc, 0.0, model) {}
 
     BachelierSwaptionEngine::BachelierSwaptionEngine(
         const Handle<YieldTermStructure> &discountCurve,
