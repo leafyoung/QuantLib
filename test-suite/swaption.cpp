@@ -551,7 +551,14 @@ BOOST_AUTO_TEST_CASE(testVegaAtTheMoneyZeroVolatility) {
     const Volatility tiny = 1e-9;
     Date exerciseDate = vars.calendar.advance(vars.today, 1 * Years);
     Date startDate = vars.calendar.advance(exerciseDate, vars.settlementDays * Days);
-    for (Swap::Type type : {Swap::Payer, Swap::Receiver}) {
+    // physical settlement, then cash settlement on the par yield curve
+    const Settlement::Type settlementTypes[] = {Settlement::Physical, Settlement::Cash};
+    const Settlement::Method settlementMethods[] = {Settlement::PhysicalOTC,
+                                                    Settlement::ParYieldCurve};
+    for (Size h = 0; h < 4; ++h) {
+        const Swap::Type type = h % 2 == 0 ? Swap::Payer : Swap::Receiver;
+        const Settlement::Type settlementType = settlementTypes[h / 2];
+        const Settlement::Method settlementMethod = settlementMethods[h / 2];
         ext::shared_ptr<VanillaSwap> atmSwap = MakeVanillaSwap(5 * Years, vars.index)
                                                    .withEffectiveDate(startDate)
                                                    .withFixedLegTenor(1 * Years)
@@ -584,11 +591,14 @@ BOOST_AUTO_TEST_CASE(testVegaAtTheMoneyZeroVolatility) {
                     vars.termStructure, tinyVol, Actual365Fixed(), displacement);
             }
             auto exercise = ext::make_shared<EuropeanExercise>(exerciseDate);
-            auto atmZero = ext::make_shared<Swaption>(atmSwap, exercise);
+            auto atmZero = ext::make_shared<Swaption>(
+                atmSwap, exercise, settlementType, settlementMethod);
             atmZero->setPricingEngine(zeroEngine);
-            auto atmTiny = ext::make_shared<Swaption>(atmSwap, exercise);
+            auto atmTiny = ext::make_shared<Swaption>(
+                atmSwap, exercise, settlementType, settlementMethod);
             atmTiny->setPricingEngine(tinyEngine);
-            auto otmSwaption = ext::make_shared<Swaption>(otmSwap, exercise);
+            auto otmSwaption = ext::make_shared<Swaption>(
+                otmSwap, exercise, settlementType, settlementMethod);
             otmSwaption->setPricingEngine(zeroEngine);
             Real vegaZero = atmZero->result<Real>("vega");
             Real vegaTiny = atmTiny->result<Real>("vega");
