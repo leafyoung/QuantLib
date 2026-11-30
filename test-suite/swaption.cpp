@@ -532,6 +532,42 @@ BOOST_AUTO_TEST_CASE(testVega) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testVegaAtTheMoneyZeroVolatility) {
+
+    BOOST_TEST_MESSAGE("Testing at-the-money swaption vega at zero volatility...");
+
+    CommonVars vars;
+
+    // At the money, the price is linear in the volatility near zero, so the
+    // vega at zero volatility is the right-limit, equal to the vega at a tiny
+    // positive volatility; away from the money it stays zero.
+    Volatility tiny = 1e-9;
+    Date exerciseDate = vars.calendar.advance(vars.today, 1 * Years);
+    Date startDate = vars.calendar.advance(exerciseDate, vars.settlementDays * Days);
+    for (Swap::Type type : {Swap::Payer, Swap::Receiver}) {
+        ext::shared_ptr<VanillaSwap> atmSwap = MakeVanillaSwap(5 * Years, vars.index)
+                                                   .withEffectiveDate(startDate)
+                                                   .withFixedLegTenor(1 * Years)
+                                                   .withFixedLegDayCount(vars.fixedDayCount)
+                                                   .withFloatingLegSpread(0.0)
+                                                   .withType(type);
+        Real vegaZero = vars.makeSwaption(atmSwap, exerciseDate, 0.0)->result<Real>("vega");
+        Real vegaTiny = vars.makeSwaption(atmSwap, exerciseDate, tiny)->result<Real>("vega");
+        BOOST_CHECK_GT(vegaZero, 0.0);
+        QL_CHECK_CLOSE(vegaZero, vegaTiny, 1e-6);
+
+        ext::shared_ptr<VanillaSwap> otmSwap =
+            MakeVanillaSwap(5 * Years, vars.index)
+                .withEffectiveDate(startDate)
+                .withFixedLegTenor(1 * Years)
+                .withFixedLegDayCount(vars.fixedDayCount)
+                .withFixedRate(atmSwap->fixedRate() + (type == Swap::Payer ? 0.02 : -0.02))
+                .withFloatingLegSpread(0.0)
+                .withType(type);
+        QL_CHECK_SMALL(vars.makeSwaption(otmSwap, exerciseDate, 0.0)->result<Real>("vega"), 1e-12);
+    }
+}
+
 BOOST_AUTO_TEST_CASE(testCashSettledSwaptions) {
 
     BOOST_TEST_MESSAGE("Testing cash settled swaptions modified annuity...");
