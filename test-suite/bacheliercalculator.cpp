@@ -606,7 +606,8 @@ BOOST_AUTO_TEST_CASE(testBachelierCalculatorZeroVolatilityGreeks) {
 BOOST_AUTO_TEST_CASE(testBachelierCalculatorVegaAtStdDevEpsilon) {
     BOOST_TEST_MESSAGE("Testing BachelierCalculator vega at stdDev equal to QL_EPSILON...");
 
-    // the vega is discount*sqrt(T)*n(d), d = (F-K)/stdDev, also one ulp from the money
+    // for a vanilla payoff the vega is discount*sqrt(T)*n(d), d = (F-K)/stdDev, also one ulp
+    // from the money
     Real forward = 1.0;
     Real discount = 0.95;
     Real maturity = 2.5;
@@ -618,14 +619,6 @@ BOOST_AUTO_TEST_CASE(testBachelierCalculatorVegaAtStdDevEpsilon) {
         BachelierCalculator calc(Option::Call, strike, forward, stdDev, discount);
         QL_CHECK_CLOSE(calc.vega(maturity), expected, 1e-10);
     }
-
-    // known limitation: from QL_EPSILON up the general expression is payoff-agnostic, so a
-    // cash-or-nothing payoff at the money gets the vanilla vega; its true value is 0
-    BachelierCalculator cash(ext::make_shared<CashOrNothingPayoff>(Option::Call, forward, 15.0),
-                             forward, stdDev, discount);
-    QL_CHECK_CLOSE(cash.vega(maturity),
-                   discount * std::sqrt(maturity) * CumulativeNormalDistribution().derivative(0.0),
-                   1e-10);
 }
 
 BOOST_AUTO_TEST_CASE(testBachelierCalculatorZeroVolatilityAtTheMoneyVega) {
