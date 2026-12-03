@@ -22,6 +22,7 @@
 #include <ql/math/randomnumbers/rngtraits.hpp>
 #include <ql/math/integrals/gausslobattointegral.hpp>
 #include <ql/math/statistics/generalstatistics.hpp>
+#include <ql/pricingengines/blackformula.hpp>
 #include <ql/pricingengines/vanilla/analyticcevengine.hpp>
 #include <ql/pricingengines/vanilla/fdcevvanillaengine.hpp>
 #include <ql/methods/finitedifferences/utilities/cevrndcalculator.hpp>
@@ -199,6 +200,125 @@ BOOST_AUTO_TEST_CASE(testFdmCevOp) {
                     << std::fabs(calculatedDelta - analyticDelta)
                     << "\n    tolerance       : " << tol);
             }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testAnalyticCevEngineBetaOne) {
+    BOOST_TEST_MESSAGE(
+            "Testing analytic CEV engine at beta=1 (the Black limit)...");
+
+    // at beta=1 the process is geometric Brownian motion, so the price must
+    // equal the Black formula with stdDev = alpha*sqrt(t); the closed form's
+    // degrees of freedom diverge there.
+
+    const Date today = Date(22, February, 2018);
+    const DayCounter dc = Actual365Fixed();
+    Settings::instance().evaluationDate() = today;
+
+    const Date maturityDate = today + Period(12, Months);
+    const Real strike = 2.3;
+    const Real f0 = 2.1;
+    const Real alpha = 0.75;
+
+    const ext::shared_ptr<Exercise> exercise =
+        ext::make_shared<EuropeanExercise>(maturityDate);
+    const ext::shared_ptr<YieldTermStructure> rTS = flatRate(today, 0.15, dc);
+    const Time t = dc.yearFraction(today, maturityDate);
+    const DiscountFactor discount = rTS->discount(maturityDate);
+
+    for (Real beta : std::vector<Real>{1.0, 1.0 - 1e-6, 1.0 + 1e-6}) {
+        for (Option::Type optionType : {Option::Call, Option::Put}) {
+            const ext::shared_ptr<PlainVanillaPayoff> payoff =
+                ext::make_shared<PlainVanillaPayoff>(optionType, strike);
+            VanillaOption option(payoff, exercise);
+            option.setPricingEngine(ext::make_shared<AnalyticCEVEngine>(
+                f0, alpha, beta, Handle<YieldTermStructure>(rTS)));
+
+            Real calculatedNPV = option.NPV();
+            Real expectedNPV = discount *
+                blackFormula(optionType, strike, f0, alpha*std::sqrt(t));
+
+            if (!std::isfinite(calculatedNPV)) {
+                BOOST_ERROR("AnalyticCEVEngine produced a non-finite price "
+                            "at beta=" << beta);
+            } else if (std::fabs(calculatedNPV - expectedNPV) > 1e-6) {
+                BOOST_ERROR("AnalyticCEVEngine at beta=" << beta
+                            << " should match the Black price: expected "
+                            << expectedNPV << ", got " << calculatedNPV);
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testAnalyticCevEngineBetaOneLargeForward) {
+    BOOST_TEST_MESSAGE("Testing analytic CEV engine near beta=1 for a large forward...");
+
+    // Inside the Black band the local volatility of dF = alpha*F^beta*dW is
+    // alpha*f^(beta-1), which differs from alpha by a relative 4e-4 for
+    // f = 100 and beta = 1 - 9e-5. It is evaluated at the geometric mean of
+    // the forward and the strike, which follows the skew of the closed form
+    // to first order in beta-1.
+
+    const Date today = Date(22, February, 2018);
+    const DayCounter dc = Actual365Fixed();
+    Settings::instance().evaluationDate() = today;
+
+    const Date maturityDate = today + Period(10, Years);
+    const Real strike = 160.0;
+    const Real f0 = 100.0;
+    const Real alpha = 0.3;
+    const Real beta = 1.0 - 9.0e-5;
+
+    const ext::shared_ptr<Exercise> exercise = ext::make_shared<EuropeanExercise>(maturityDate);
+    const ext::shared_ptr<YieldTermStructure> rTS = flatRate(today, 0.05, dc);
+    const Time t = dc.yearFraction(today, maturityDate);
+    const DiscountFactor discount = rTS->discount(maturityDate);
+
+    for (Option::Type optionType : {Option::Call, Option::Put}) {
+        const ext::shared_ptr<PlainVanillaPayoff> payoff =
+            ext::make_shared<PlainVanillaPayoff>(optionType, strike);
+        VanillaOption option(payoff, exercise);
+        option.setPricingEngine(
+            ext::make_shared<AnalyticCEVEngine>(f0, alpha, beta, Handle<YieldTermStructure>(rTS)));
+
+        const Real stdDev = alpha * std::pow(std::sqrt(f0 * strike), beta - 1.0) * std::sqrt(t);
+        const Real expectedNPV = discount * blackFormula(optionType, strike, f0, stdDev);
+        QL_CHECK_SMALL(option.NPV() - expectedNPV, 1e-9);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testAnalyticCevEngineBlackBandContinuity) {
+    BOOST_TEST_MESSAGE("Testing analytic CEV engine across the edge of the Black band...");
+
+    // The Black limit and the closed form describe the same model, so the
+    // price must not jump where the engine switches from one to the other.
+    // The price keeps moving with beta, so the jump is measured against a
+    // linear extrapolation of the closed-form prices from outside the band.
+    const Date today = Date(22, February, 2018);
+    const DayCounter dc = Actual365Fixed();
+    Settings::instance().evaluationDate() = today;
+
+    const Date maturityDate = today + Period(10, Years);
+    const ext::shared_ptr<Exercise> exercise =
+        ext::make_shared<EuropeanExercise>(maturityDate);
+    const Real f0 = 100.0, vol = 0.2;
+    const Real inside = 1.0-0.99e-4, outside = 1.0-1.01e-4, farther = 1.0-1.51e-4;
+    const Real step = (inside-outside)/(outside-farther);
+
+    struct Case { Real strike, rate; };
+    for (const Case& c : std::vector<Case>{{160.0, -0.02}, {100.0, 0.05}}) {
+        const Handle<YieldTermStructure> rTS(flatRate(today, c.rate, dc));
+        for (Option::Type type : {Option::Call, Option::Put}) {
+            VanillaOption option(
+                ext::make_shared<PlainVanillaPayoff>(type, c.strike), exercise);
+            std::vector<Real> prices;
+            for (Real beta : std::vector<Real>{inside, outside, farther}) {
+                option.setPricingEngine(ext::make_shared<AnalyticCEVEngine>(
+                    f0, vol*std::pow(f0, 1.0-beta), beta, rTS));
+                prices.push_back(option.NPV());
+            }
+            QL_CHECK_SMALL(prices[0] - prices[1] - step*(prices[1]-prices[2]), 1e-6);
         }
     }
 }
