@@ -46,6 +46,7 @@ namespace QuantLib {
       public:
         CEVCalculator(Real f0, Real alpha, Real beta);
 
+        //! the closed form, or the Black limit near \f$ \beta = 1 \f$
         Real value(Option::Type optionType, Real strike, Time t) const;
 
         Real f0()    const { return f0_; }
@@ -54,9 +55,29 @@ namespace QuantLib {
 
       private:
         Real X(Real f) const;
+        Real closedForm(Option::Type optionType, Real strike, Time t) const;
 
         const Real f0_, alpha_, beta_, delta_, x0_;
     };
+
+    namespace detail {
+
+        /*! Width of the neighbourhood of \f$ \beta = 1 \f$ inside which the CEV
+            price is the Black-Scholes limit, with the local lognormal volatility
+            \f$ \alpha f^{\beta-1} \f$ taken at the geometric mean of the
+            forward and the strike. The closed form degenerates there (infinite
+            degrees of freedom).
+        */
+        constexpr double cevBlackLimitBandWidth = 1e-4;
+
+        /*! Width of the neighbourhood of \f$ \beta = 1 \f$ inside which the
+            Black-Scholes limit also replaces the closed form wherever the
+            noncentral chi-squared evaluation fails, which it can for short
+            maturities or low volatilities just outside the narrower band.
+        */
+        constexpr double cevBlackFallbackBandWidth = 1e-2;
+
+    }
 
 
     class AnalyticCEVEngine : public VanillaOption::engine {
