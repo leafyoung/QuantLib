@@ -71,8 +71,8 @@ namespace QuantLib {
         chi-squared evaluation can fail, mostly for \f$ |\beta - 1| \f$ up
         to about 1e-3 but also for many inputs with \f$ \beta < 1 \f$ at the
         default grid arguments (for example \f$ \beta = 0.3 \f$ at a local
-        volatility of 30% and one year), where the exception is propagated;
-        FdCEVVanillaEngine fails on the same inputs. In the boundary
+        volatility of 30% and one year), where the exception is propagated.
+        In the boundary
         values a failure of the closed form is replaced by the Black-Scholes
         limit only for \f$ |\beta - 1| < 10^{-2} \f$, as in
         AnalyticDriftedCEVEngine; for other values the exception is
