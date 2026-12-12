@@ -324,8 +324,8 @@ BOOST_AUTO_TEST_CASE(testAnalyticCevEngineBlackFallback) {
         }
     }
 
-    // small alpha^2*t near the money: the closed form fails further out in the band,
-    // at these (beta, volatility) pairs on a one-day option
+    // small alpha^2*t: the closed form fails further out in the band, at these
+    // (beta, volatility) pairs on a one-day option
     struct LowVolatilityCase { Real beta, vol; };
     for (const LowVolatilityCase& c :
          std::vector<LowVolatilityCase>{{0.995, 0.01}, {1.009, 0.001}}) {
@@ -360,7 +360,7 @@ BOOST_AUTO_TEST_CASE(testAnalyticCevEngineBlackFallback) {
     }
 
     // the finite-difference engine takes its upper boundary from the same calculator, so
-    // it prices a one-year option where the closed form raises
+    // the boundary values of a one-year option are finite where the closed form raises
     for (Real beta : std::vector<Real>{0.9998, 1.00011}) {
         const Real alpha = vol * std::pow(f0, 1.0 - beta);
         VanillaOption option(ext::make_shared<PlainVanillaPayoff>(Option::Call, 100.0),
@@ -376,7 +376,7 @@ BOOST_AUTO_TEST_CASE(testAnalyticCevEngineBlackFallback) {
                           ext::make_shared<EuropeanExercise>(expiry));
     failing.setPricingEngine(ext::make_shared<AnalyticCEVEngine>(
         f0, 0.001 * std::pow(f0, 1.0 - 0.95), 0.95, rTS));
-    BOOST_CHECK_THROW(failing.NPV(), std::exception);
+    BOOST_CHECK_THROW(failing.NPV(), std::runtime_error);
 }
 
 BOOST_AUTO_TEST_CASE(testAnalyticCevEngineBlackBandContinuity) {
