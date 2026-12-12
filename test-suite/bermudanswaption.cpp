@@ -347,9 +347,8 @@ BOOST_AUTO_TEST_CASE(testG2SwaptionEngineDayCount) {
         ext::make_shared<G2>(termStructure, a, sigma, b, eta, rho);
 
     // The second variant adds an irregular first period (a 3-month front
-    // stub): a first-coupon-only regression is then a multi-percent gap
-    // instead of one coupon's error averaged away over the leg, and the
-    // stub exercises accrualPeriod()'s reference-period handling.
+    // stub), so that the coupon amounts are not all equal and the cached
+    // values below also constrain the per-coupon accrual periods.
     for (Date firstDate : { Date(), start + Period(3, Months) }) {
         const std::string variant =
             (firstDate == Date() ? "regular schedule" : "front-stub schedule");
@@ -389,7 +388,7 @@ BOOST_AUTO_TEST_CASE(testG2SwaptionEngineDayCount) {
             // deterministic, and a tight tolerance makes any change to the
             // coupon amounts -- e.g. a first-coupon-only regression, whose
             // sub-percent NPV effect is invisible in the loose
-            // engine-consistency check above -- fail here.
+            // engine-consistency check below -- fail here.
             //
             // The cached values depend on the floating-leg coupon mode
             // (at-par vs indexed), as in testCachedG2Values.
