@@ -113,7 +113,14 @@ namespace QuantLib {
         given by the discount curve, not a driftless forward as in
         AnalyticCEVEngine, which prices a forward and discounts it; the two
         engines coincide at zero rates. There is no dividend yield or carry:
-        the drift is the forward rate of the curve. Inside a small neighbourhood of
+        the drift is the forward rate of the curve. For deterministic rates the
+        price equals that of AnalyticCEVEngine started at
+        \f$ f_0/disc(0,T) \f$ with the volatility
+        \f$ \sqrt{t_{\mathrm{eff}}/T}\, disc(0,T)^{\beta-1} \f$, with
+        \f$ t_{\mathrm{eff}} \f$ the
+        effective time below; this class evaluates that integral over the
+        curve and is the source of the boundary values of
+        FdDriftedCEVVanillaEngine. Inside a small neighbourhood of
         \f$ \beta = 1 \f$ the Black-Scholes limit is used. Just outside it
         the closed form can fail for short maturities or low volatilities;
         for \f$ |\beta-1| < 10^{-2} \f$ the engine then returns the same
