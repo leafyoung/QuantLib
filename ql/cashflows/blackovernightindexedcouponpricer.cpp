@@ -67,6 +67,9 @@ namespace QuantLib {
             Real shift = capletVolatility()->displacement();
             Real stdDev;
             Real effectiveTime = capletVolatility()->timeFromReference(fixingDates.back());
+            QL_REQUIRE(effectiveTime > 0.0,
+                       "BlackCompoundingOvernightIndexedCouponPricer: the volatility reference date must precede "
+                       "the last fixing date");
             if (effectiveVolatilityInput()) {
                 // vol input is effective, i.e. we use a plain black model
                 stdDev = capletVolatility()->volatility(fixingDates.back(), effStrike) * std::sqrt(effectiveTime);
@@ -321,6 +324,9 @@ namespace QuantLib {
             Real shift = capletVolatility()->displacement();
             Real stdDev;
             Real effectiveTime = capletVolatility()->timeFromReference(fixingDates.back());
+            QL_REQUIRE(effectiveTime > 0.0,
+                       "BlackAveragingOvernightIndexedCouponPricer: the volatility reference date must precede "
+                       "the last fixing date");
             if (effectiveVolatilityInput()) {
                 // vol input is effective, i.e. we use a plain black model
                 stdDev = capletVolatility()->volatility(fixingDates.back(), effStrike) * std::sqrt(effectiveTime);
