@@ -40,7 +40,11 @@ namespace QuantLib {
         The barrier is observed at \f$ N \f$ equally spaced dates
         \f$ i \Delta t \f$, \f$ i = 1, \ldots, N \f$, \f$ \Delta t = T/N \f$,
         the first one step after the reference date of the volatility term
-        structure and the last at maturity.  Only plain-vanilla European
+        structure and the last at maturity.  The grid is rebuilt from the
+        current time to expiry at every calculation, so for a seasoned
+        option \f$ N \f$ must be the number of dates still to come, assumed
+        equally spaced from today to maturity; a stub before the first
+        remaining date cannot be represented.  Only plain-vanilla European
         payoffs without rebate are supported.  \f$ \sigma \f$ is the Black volatility at the
         expiry and the strike and \f$ T \f$ the time to expiry on the clock
         of the volatility surface; the result is stated for a constant
