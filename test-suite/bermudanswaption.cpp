@@ -348,9 +348,8 @@ BOOST_AUTO_TEST_CASE(testG2SwaptionEngineDayCount) {
         ext::make_shared<G2>(termStructure, a, sigma, b, eta, rho);
 
     // The second variant adds an irregular first period (a 3-month front
-    // stub): a first-coupon-only regression is then a multi-percent gap
-    // instead of one coupon's error averaged away over the leg, and the
-    // stub exercises accrualPeriod()'s reference-period handling.
+    // stub), so that the coupon amounts are not all equal and the cached
+    // values below also constrain the per-coupon accrual periods.
     for (Date firstDate : { Date(), start + Period(3, Months) }) {
         const std::string variant =
             (firstDate == Date() ? "regular schedule" : "front-stub schedule");
@@ -390,7 +389,7 @@ BOOST_AUTO_TEST_CASE(testG2SwaptionEngineDayCount) {
             // deterministic, and a tight tolerance makes any change to the
             // coupon amounts -- e.g. a first-coupon-only regression, whose
             // sub-percent NPV effect is invisible in the loose
-            // engine-consistency check above -- fail here.
+            // engine-consistency check below -- fail here.
             //
             // The cached values depend on the floating-leg coupon mode
             // (at-par vs indexed), as in testCachedG2Values.
@@ -1135,7 +1134,9 @@ BOOST_AUTO_TEST_CASE(testG2SwaptionRejectsMalformedArguments) {
     // no underlying swap
     Swaption::arguments arguments;
     arguments.nominal = 1.0;
-    BOOST_CHECK_THROW(model.swaption(arguments, 0.03, 6.0, 16), Error);
+    arguments.floatingResetDates = {today + 1*Years};
+    BOOST_CHECK_EXCEPTION(model.swaption(arguments, 0.03, 6.0, 16), Error,
+                          ExpectedErrorMessage("underlying swap not set"));
 
     // fixed pay dates that do not match the underlying fixed leg
     auto index = ext::make_shared<Euribor6M>(termStructure);
@@ -1149,12 +1150,16 @@ BOOST_AUTO_TEST_CASE(testG2SwaptionRejectsMalformedArguments) {
         Swap::Payer, 1.0, fixedSchedule, 0.03, index->dayCounter(),
         floatSchedule, index, 0.0, index->dayCounter());
     arguments.fixedPayDates = {today + 2*Years};
-    BOOST_CHECK_THROW(model.swaption(arguments, 0.03, 6.0, 16), Error);
+    BOOST_CHECK_EXCEPTION(model.swaption(arguments, 0.03, 6.0, 16), Error,
+                          ExpectedErrorMessage("fixed leg size (4) does not match number of "
+                                               "fixed pay dates (1)"));
 
     // more fixed pay dates than fixed-leg coupons
     arguments.fixedPayDates.assign(
         arguments.swap->fixedLeg().size() + 1, today + 2*Years);
-    BOOST_CHECK_THROW(model.swaption(arguments, 0.03, 6.0, 16), Error);
+    BOOST_CHECK_EXCEPTION(model.swaption(arguments, 0.03, 6.0, 16), Error,
+                          ExpectedErrorMessage("fixed leg size (4) does not match number of "
+                                               "fixed pay dates (5)"));
 }
 
 BOOST_AUTO_TEST_SUITE_END()
