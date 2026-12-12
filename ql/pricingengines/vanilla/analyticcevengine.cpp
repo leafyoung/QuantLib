@@ -43,15 +43,11 @@ namespace QuantLib {
     Real CEVCalculator::value(
         Option::Type optionType, Real strike, Time t) const {
 
-        // At beta=1, dF = alpha*F*dW is exactly geometric Brownian motion
-        // with volatility alpha: the CEV closed form degenerates (delta_'s
-        // 1/(1-beta) factor blows up, feeding the chi-squared distributions
-        // below a divide-by-zero/overflowing degrees-of-freedom parameter,
-        // which throws rather than returning a sensible price) exactly
-        // where the true model is just Black. Dispatch to the Black formula
-        // for beta at or extremely close to 1, where the CEV closed form is
-        // both undefined/unstable and numerically indistinguishable from it
-        // anyway.
+        // At beta=1 the model is geometric Brownian motion and the closed form
+        // degenerates (the degrees of freedom diverge, so the chi-squared
+        // distributions below throw); within 1e-4 of it the Black formula at the
+        // local volatility is used instead. The closed form can still fail
+        // further out for very short maturities.
         if (std::fabs(beta_ - 1.0) < 1.0e-4) {
             // Local volatility alpha*f^(beta-1) of dF = alpha*F^beta*dW,
             // taken at the geometric mean of the forward and the strike.

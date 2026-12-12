@@ -239,14 +239,9 @@ BOOST_AUTO_TEST_CASE(testAnalyticCevEngineBetaOne) {
             Real expectedNPV = discount *
                 blackFormula(optionType, strike, f0, alpha*std::sqrt(t));
 
-            if (!std::isfinite(calculatedNPV)) {
-                BOOST_ERROR("AnalyticCEVEngine produced a non-finite price "
-                            "at beta=" << beta);
-            } else if (std::fabs(calculatedNPV - expectedNPV) > 1e-6) {
-                BOOST_ERROR("AnalyticCEVEngine at beta=" << beta
-                            << " should match the Black price: expected "
-                            << expectedNPV << ", got " << calculatedNPV);
-            }
+            BOOST_CHECK_MESSAGE(std::isfinite(calculatedNPV),
+                                "AnalyticCEVEngine produced a non-finite price at beta=" << beta);
+            QL_CHECK_SMALL(calculatedNPV - expectedNPV, 1e-6);
         }
     }
 }
