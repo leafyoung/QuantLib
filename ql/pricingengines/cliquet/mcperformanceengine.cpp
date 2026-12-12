@@ -18,6 +18,7 @@
 */
 
 #include <ql/pricingengines/cliquet/mcperformanceengine.hpp>
+#include <algorithm>
 #include <utility>
 
 namespace QuantLib {
