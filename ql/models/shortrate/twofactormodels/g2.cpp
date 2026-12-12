@@ -174,9 +174,9 @@ namespace QuantLib {
         // solved function strictly increasing; negative amounts leave it
         // non-monotone and the decomposition does not then provide the
         // guarantee. The engine's own spread correction can produce
-        // negative amounts on ordinary positive-spread swaps, so the solve
-        // relies on the redemption term keeping the endpoint signs
-        // opposite there.
+        // negative amounts on ordinary positive-spread swaps; there the
+        // endpoint values can overflow to NaN at long maturities or large
+        // volatilities, and the root is then reported as not bracketed.
         template <class F>
         Real widenedYBracket(const F& function, Real bound) {
             Real fLower = function(-bound), fUpper = function(bound);
