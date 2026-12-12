@@ -268,7 +268,7 @@ namespace QuantLib {
         };
 
         try {
-            results_.value = unitVolCalculator.value(
+            results_.value = unitVolCalculator.closedForm(
                 payoff->optionType(),
                 payoff->strike()*discount,
                 detail::cevEffectiveTime(calculator_->alpha(), beta,

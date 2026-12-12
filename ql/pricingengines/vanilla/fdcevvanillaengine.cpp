@@ -205,7 +205,7 @@ namespace QuantLib {
                     try {
                         // drift-removed unit volatility process, see
                         // cevEffectiveTime
-                        return calculator_.value(
+                        return calculator_.closedForm(
                             payoff_->optionType(),
                             payoff_->strike()*df,
                             detail::cevEffectiveTime(alpha_, beta_, *rTS_, t,

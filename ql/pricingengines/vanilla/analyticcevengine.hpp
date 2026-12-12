@@ -49,13 +49,15 @@ namespace QuantLib {
         //! the closed form, or the Black limit near \f$ \beta = 1 \f$
         Real value(Option::Type optionType, Real strike, Time t) const;
 
+        //! the closed form alone; it throws when the noncentral chi-squared evaluation fails
+        Real closedForm(Option::Type optionType, Real strike, Time t) const;
+
         Real f0()    const { return f0_; }
         Real alpha() const { return alpha_; }
         Real beta()  const { return beta_; }
 
       private:
         Real X(Real f) const;
-        Real closedForm(Option::Type optionType, Real strike, Time t) const;
 
         const Real f0_, alpha_, beta_, delta_, x0_;
     };
@@ -72,8 +74,10 @@ namespace QuantLib {
 
         /*! Width of the neighbourhood of \f$ \beta = 1 \f$ inside which the
             Black-Scholes limit also replaces the closed form wherever the
-            noncentral chi-squared evaluation fails, which it can for short
-            maturities or low volatilities just outside the narrower band.
+            noncentral chi-squared evaluation fails, which it can when
+            \f$ \alpha^2 t \f$ is small, near the money, over a range of
+            \f$ \beta \f$ around one. Beyond this width the exception
+            propagates.
         */
         constexpr double cevBlackFallbackBandWidth = 1e-2;
 

@@ -1642,7 +1642,8 @@ BOOST_AUTO_TEST_CASE(testAnalyticCevEngineBlackFallback) {
     const Real f0 = 100.0, vol = 0.2;
     const Handle<YieldTermStructure> rTS(flatRate(today, 0.05, dc));
 
-    // a one-day option throws in the closed form at all of these
+    // a one-day option: the closed form raises at beta 0.9998 and 1.00011 and is
+    // used, agreeing with the Black limit, at 0.999 and 1.001
     const Date expiry = today + 1;
     const Time t = dc.yearFraction(today, expiry);
     const DiscountFactor discount = rTS->discount(expiry);
@@ -1668,6 +1669,24 @@ BOOST_AUTO_TEST_CASE(testAnalyticCevEngineBlackFallback) {
         }
     }
 
+    // small alpha^2*t near the money: the closed form fails further out in the band,
+    // at these (beta, volatility) pairs on a one-day option
+    struct LowVolatilityCase { Real beta, vol; };
+    for (const LowVolatilityCase& c :
+         std::vector<LowVolatilityCase>{{0.995, 0.01}, {1.009, 0.001}}) {
+        const Real alpha = c.vol * std::pow(f0, 1.0 - c.beta);
+        for (Option::Type type : {Option::Call, Option::Put}) {
+            VanillaOption option(ext::make_shared<PlainVanillaPayoff>(type, 100.0),
+                                 ext::make_shared<EuropeanExercise>(expiry));
+            option.setPricingEngine(
+                ext::make_shared<AnalyticCEVEngine>(f0, alpha, c.beta, rTS));
+            const Real expected =
+                discount * blackFormula(type, 100.0, f0, alpha * std::pow(f0, c.beta - 1.0) *
+                                                             std::sqrt(t));
+            QL_CHECK_SMALL(option.NPV() - expected, 1e-10);
+        }
+    }
+
     // a one-year option: the closed form works just outside the narrow band, and
     // the Black limit agrees with it to first order in beta - 1
     const Date longExpiry = today + 1 * Years;
@@ -1683,6 +1702,18 @@ BOOST_AUTO_TEST_CASE(testAnalyticCevEngineBlackFallback) {
         const Real limit =
             longDiscount * blackFormula(type, 120.0, f0, localVol * std::sqrt(longT));
         QL_CHECK_SMALL(option.NPV() - limit, 1e-4);
+    }
+
+    // the finite-difference engine takes its upper boundary from the same calculator, so
+    // it prices a one-year option where the closed form raises
+    for (Real beta : std::vector<Real>{0.9998, 1.00011}) {
+        const Real alpha = vol * std::pow(f0, 1.0 - beta);
+        VanillaOption option(ext::make_shared<PlainVanillaPayoff>(Option::Call, 100.0),
+                             ext::make_shared<EuropeanExercise>(longExpiry));
+        option.setPricingEngine(ext::make_shared<FdCEVVanillaEngine>(f0, alpha, beta, rTS));
+        const Real limit = longDiscount * blackFormula(Option::Call, 100.0, f0,
+                                                       vol * std::sqrt(longT));
+        QL_CHECK_SMALL(option.NPV() - limit, 5e-2);
     }
 }
 
