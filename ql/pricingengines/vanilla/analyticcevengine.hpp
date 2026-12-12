@@ -59,9 +59,73 @@ namespace QuantLib {
     };
 
 
+    /*! The underlying \f$ f \f$ is a driftless forward; the option value is
+        discounted with the curve. See AnalyticDriftedCEVEngine for an asset
+        with drift.
+    */
     class AnalyticCEVEngine : public VanillaOption::engine {
       public:
         AnalyticCEVEngine(Real f0, Real alpha, Real beta, Handle<YieldTermStructure> discountCurve);
+
+        void calculate() const override;
+
+      private:
+        const ext::shared_ptr<CEVCalculator> calculator_;
+        const Handle<YieldTermStructure> discountCurve_;
+    };
+
+    namespace detail {
+
+        /*! Width of the neighbourhood of \f$ \beta = 1 \f$ inside which the
+            drifted engine prices with the Black-Scholes limit, with the local
+            lognormal volatility \f$ \alpha f^{\beta-1} \f$ taken at the
+            geometric mean of the spot and the discounted strike. The closed
+            form degenerates there (infinite degrees of freedom).
+        */
+        constexpr double cevBlackLimitBandWidth = 1e-4;
+
+        /*! Effective time of the drift-removed CEV process.
+
+            With \f$ \tilde f = f \cdot disc(0,t) \f$ the process driven by a
+            deterministic rate curve is driftless with volatility
+            \f$ \alpha\, disc(0,t)^{1-\beta} \f$; a deterministic time change
+            maps it to the driftless CEV process with unit volatility at
+
+            \f[
+                t_{\mathrm{eff}} = \alpha^2 \int_{start}^{end}
+                    \left(\frac{disc(0,s)}{disc(0,start)}\right)^{2(1-\beta)} ds.
+            \f]
+
+            An option on \f$ f \f$ maturing at \f$ end \f$ is the undiscounted
+            value of that process started at the current \f$ f \f$, at the
+            strike \f$ K\,disc(0,end)/disc(0,start) \f$. The integral uses a
+            64 point Gauss-Legendre rule per year of the interval.
+        */
+        Time cevEffectiveTime(Real alpha, Real beta,
+                              const YieldTermStructure& discountCurve,
+                              Time start, Time end);
+
+    }
+
+
+    //! Analytic engine for European options on a CEV asset with drift
+    /*! The underlying \f$ f \f$ is an asset with drift \f$ r_t f_t \f$
+        given by the discount curve, not a driftless forward as in
+        AnalyticCEVEngine, which prices a forward and discounts it; the two
+        engines coincide at zero rates. There is no dividend yield or carry:
+        the drift is the forward rate of the curve. Inside a small neighbourhood of
+        \f$ \beta = 1 \f$ the Black-Scholes limit is used. Just outside it
+        the closed form can fail for short maturities or low volatilities;
+        for \f$ |\beta-1| < 10^{-2} \f$ the engine then returns the same
+        limit, and for other values the exception is propagated. Only
+        European exercise and plain vanilla payoffs are supported.
+    */
+    class AnalyticDriftedCEVEngine : public VanillaOption::engine {
+      public:
+        AnalyticDriftedCEVEngine(Real f0,
+                                 Real alpha,
+                                 Real beta,
+                                 Handle<YieldTermStructure> discountCurve);
 
         void calculate() const override;
 
