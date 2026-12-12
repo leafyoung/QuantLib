@@ -367,8 +367,10 @@ BOOST_AUTO_TEST_CASE(testAnalyticCevKnownValues) {
     const DiscountFactor discount = rTS->discount(maturityDate);
     const Time maturity = rTS->timeFromReference(maturityDate);
 
-    // 1. Scholes (1976) closed form for the absolute diffusion
+    // 1. Cox and Ross (1976) closed form for the absolute diffusion
     //    dS = rS dt + alpha dW, i.e. beta = 0
+    //    (the absorption at zero is negligible here: f0 is about 330 standard
+    //    deviations away from it)
     {
         // a strike near the forward keeps d moderate, so the volatility
         // dependent term of the closed form stays material at the tolerance
@@ -390,7 +392,7 @@ BOOST_AUTO_TEST_CASE(testAnalyticCevKnownValues) {
         const Real calculated = option.NPV();
         if (std::fabs(calculated - expected) > 1e-5) {
             BOOST_ERROR(
-                "failed to reproduce the Scholes closed form at beta=0"
+                "failed to reproduce the Cox-Ross closed form at beta=0"
                 << "\n    expected        : " << expected
                 << "\n    calculated      : " << calculated
                 << "\n    difference      : "
@@ -772,6 +774,62 @@ BOOST_AUTO_TEST_CASE(testDriftedCevOnKinkedCurve) {
         ext::make_shared<AnalyticDriftedCEVEngine>(100.0, 3.0, 0.5, rTS));
 
     QL_CHECK_SMALL(option.NPV() - 26.204519, 1e-4);
+}
+
+BOOST_AUTO_TEST_CASE(testDriftedCevMatchesForwardEngineWithEffectiveVolatility) {
+    BOOST_TEST_MESSAGE(
+        "Testing the drifted analytic CEV engine against the forward engine "
+        "with the time-averaged volatility...");
+
+    // With deterministic rates the forward f/disc(0,T) follows a driftless
+    // CEV process with volatility alpha*(disc(0,T)/disc(0,s))^(beta-1), so
+    // AnalyticCEVEngine started at f0/disc(0,T) with the volatility
+    // alphaEff = sqrt(t_eff/T)*disc(0,T)^(beta-1) prices the same option.
+    // The effective-time quadrature itself is pinned by its own test.
+    const Date today = Date(22, February, 2018);
+    const DayCounter dc = Actual365Fixed();
+    Settings::instance().evaluationDate() = today;
+
+    const std::vector<Date> dates = {today, today + Period(6, Months), today + Period(24, Months)};
+    const std::vector<DiscountFactor> discounts = {1.0, std::exp(-0.005), std::exp(-0.185)};
+    const std::vector<Handle<YieldTermStructure> > curves = {
+        Handle<YieldTermStructure>(flatRate(today, 0.05, dc)),
+        Handle<YieldTermStructure>(ext::make_shared<DiscountCurve>(dates, discounts, dc))};
+
+    const Date maturityDate = today + 547;
+    const ext::shared_ptr<Exercise> exercise = ext::make_shared<EuropeanExercise>(maturityDate);
+    const Real f0 = 100.0;
+
+    for (const Handle<YieldTermStructure>& curve : curves) {
+        const Time maturity = curve->timeFromReference(maturityDate);
+        const DiscountFactor discount = curve->discount(maturityDate);
+        for (Real beta : std::vector<Real>{0.3, 0.7, 1.3, 1.8}) {
+            const Real alpha = 0.3*std::pow(f0, 1.0 - beta);
+            const Time effectiveTime =
+                detail::cevEffectiveTime(alpha, beta, *curve.currentLink(), 0.0, maturity);
+            const Real alphaEff = std::sqrt(effectiveTime/maturity)*std::pow(discount, beta - 1.0);
+            for (Real strike : std::vector<Real>{70.0, 100.0, 140.0}) {
+                for (Option::Type type : {Option::Call, Option::Put}) {
+                    VanillaOption option(
+                        ext::make_shared<PlainVanillaPayoff>(type, strike), exercise);
+                    option.setPricingEngine(
+                        ext::make_shared<AnalyticDriftedCEVEngine>(f0, alpha, beta, curve));
+                    const Real drifted = option.NPV();
+                    option.setPricingEngine(ext::make_shared<AnalyticCEVEngine>(
+                        f0/discount, alphaEff, beta, curve));
+                    const Real forward = option.NPV();
+                    if (std::fabs(drifted - forward) > 1e-8*std::max<Real>(1.0, drifted)) {
+                        BOOST_ERROR("drifted and forward engines differ"
+                                    << "\n beta:    " << beta
+                                    << "\n strike:  " << strike
+                                    << "\n type:    " << type
+                                    << "\n drifted: " << drifted
+                                    << "\n forward: " << forward);
+                    }
+                }
+            }
+        }
+    }
 }
 
 BOOST_AUTO_TEST_CASE(testCevBlackBandWidth) {
