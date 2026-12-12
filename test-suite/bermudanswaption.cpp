@@ -827,7 +827,9 @@ BOOST_AUTO_TEST_CASE(testG2SwaptionRejectsMalformedArguments) {
     // no underlying swap
     Swaption::arguments arguments;
     arguments.nominal = 1.0;
-    BOOST_CHECK_THROW(model.swaption(arguments, 0.03, 6.0, 16), Error);
+    arguments.floatingResetDates = {today + 1*Years};
+    BOOST_CHECK_EXCEPTION(model.swaption(arguments, 0.03, 6.0, 16), Error,
+                          ExpectedErrorMessage("underlying swap not set"));
 
     // fixed pay dates that do not match the underlying fixed leg
     auto index = ext::make_shared<Euribor6M>(termStructure);
@@ -841,12 +843,16 @@ BOOST_AUTO_TEST_CASE(testG2SwaptionRejectsMalformedArguments) {
         Swap::Payer, 1.0, fixedSchedule, 0.03, index->dayCounter(),
         floatSchedule, index, 0.0, index->dayCounter());
     arguments.fixedPayDates = {today + 2*Years};
-    BOOST_CHECK_THROW(model.swaption(arguments, 0.03, 6.0, 16), Error);
+    BOOST_CHECK_EXCEPTION(model.swaption(arguments, 0.03, 6.0, 16), Error,
+                          ExpectedErrorMessage("fixed leg size (4) does not match number of "
+                                               "fixed pay dates (1)"));
 
     // more fixed pay dates than fixed-leg coupons
     arguments.fixedPayDates.assign(
         arguments.swap->fixedLeg().size() + 1, today + 2*Years);
-    BOOST_CHECK_THROW(model.swaption(arguments, 0.03, 6.0, 16), Error);
+    BOOST_CHECK_EXCEPTION(model.swaption(arguments, 0.03, 6.0, 16), Error,
+                          ExpectedErrorMessage("fixed leg size (4) does not match number of "
+                                               "fixed pay dates (5)"));
 }
 
 BOOST_AUTO_TEST_SUITE_END()
