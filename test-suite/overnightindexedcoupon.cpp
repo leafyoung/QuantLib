@@ -3147,6 +3147,32 @@ BOOST_AUTO_TEST_CASE(testBlackONPricerDampingExponent) {
     BOOST_CHECK_EXCEPTION(BlackCompoundingOvernightIndexedCouponPricer(vars.vol, false, -1.0),
                           Error, ExpectedErrorMessage("damping exponent (-1) must be positive"));
 
+    // a volatility surface referenced after the last fixing cannot price the optionlet;
+    // one referenced on the last fixing date prices the intrinsic value with a zero
+    // effective volatility
+    {
+        auto lateVol = [&](const Date& referenceDate) {
+            return Handle<OptionletVolatilityStructure>(
+                ext::make_shared<ConstantOptionletVolatility>(referenceDate, TARGET(), Following,
+                                                              sigma, vars.dc, ShiftedLognormal,
+                                                              0.0));
+        };
+        Date lastFixing = fixingDates.back();
+        for (auto averaging : {RateAveraging::Compound, RateAveraging::Simple}) {
+            auto lateCoupon = vars.makeCoupon(start, end, cap, Null<Rate>(), averaging);
+            lateCoupon->setPricer(vars.makeBlackPricer(averaging, lateVol(lastFixing + 1)));
+            BOOST_CHECK_EXCEPTION(lateCoupon->rate(), Error,
+                                  ExpectedErrorMessage("must not be after the last fixing date"));
+
+            auto sameDayCoupon = vars.makeCoupon(start, end, cap, Null<Rate>(), averaging);
+            sameDayCoupon->setPricer(vars.makeBlackPricer(averaging, lateVol(lastFixing)));
+            Rate intrinsic = sameDayCoupon->rate();
+            Rate unconstrained = vars.makeBaseCoupon(start, end, averaging)->rate();
+            QL_CHECK_CLOSE(intrinsic, std::min(unconstrained, cap), 1e-12);
+            QL_CHECK_SMALL(sameDayCoupon->effectiveCapletVolatility(), 1e-14);
+        }
+    }
+
     // the averaging pricer uses the linear damping
     {
         auto averaged = vars.makeCoupon(start, end, cap, Null<Rate>(), RateAveraging::Simple);

@@ -67,9 +67,9 @@ namespace QuantLib {
             Real shift = capletVolatility()->displacement();
             Real stdDev;
             Real effectiveTime = capletVolatility()->timeFromReference(fixingDates.back());
-            QL_REQUIRE(effectiveTime > 0.0,
-                       "BlackCompoundingOvernightIndexedCouponPricer: the volatility reference date must precede "
-                       "the last fixing date");
+            QL_REQUIRE(effectiveTime >= 0.0,
+                       "BlackCompoundingOvernightIndexedCouponPricer: the volatility reference "
+                       "date must not be after the last fixing date");
             if (effectiveVolatilityInput()) {
                 // vol input is effective, i.e. we use a plain black model
                 stdDev = capletVolatility()->volatility(fixingDates.back(), effStrike) * std::sqrt(effectiveTime);
@@ -89,9 +89,11 @@ namespace QuantLib {
                 stdDev = sigma * std::sqrt(T);
             }
             if (optionType == Option::Type::Call)
-                effectiveCapletVolatility_ = stdDev / std::sqrt(effectiveTime);
+                effectiveCapletVolatility_ =
+                    effectiveTime > 0.0 ? stdDev / std::sqrt(effectiveTime) : 0.0;
             else
-                effectiveFloorletVolatility_ = stdDev / std::sqrt(effectiveTime);
+                effectiveFloorletVolatility_ =
+                    effectiveTime > 0.0 ? stdDev / std::sqrt(effectiveTime) : 0.0;
             Real fixing = shiftedLn ? blackFormula(optionType, effStrike, effectiveIndexFixing_, stdDev, 1.0, shift)
                                     : bachelierBlackFormula(optionType, effStrike, effectiveIndexFixing_, stdDev, 1.0);
             return gearing_ * fixing;
@@ -324,9 +326,9 @@ namespace QuantLib {
             Real shift = capletVolatility()->displacement();
             Real stdDev;
             Real effectiveTime = capletVolatility()->timeFromReference(fixingDates.back());
-            QL_REQUIRE(effectiveTime > 0.0,
-                       "BlackAveragingOvernightIndexedCouponPricer: the volatility reference date must precede "
-                       "the last fixing date");
+            QL_REQUIRE(effectiveTime >= 0.0,
+                       "BlackAveragingOvernightIndexedCouponPricer: the volatility reference "
+                       "date must not be after the last fixing date");
             if (effectiveVolatilityInput()) {
                 // vol input is effective, i.e. we use a plain black model
                 stdDev = capletVolatility()->volatility(fixingDates.back(), effStrike) * std::sqrt(effectiveTime);
@@ -343,9 +345,11 @@ namespace QuantLib {
                 stdDev = sigma * std::sqrt(T);
             }
             if (optionType == Option::Type::Call)
-                effectiveCapletVolatility_ = stdDev / std::sqrt(effectiveTime);
+                effectiveCapletVolatility_ =
+                    effectiveTime > 0.0 ? stdDev / std::sqrt(effectiveTime) : 0.0;
             else
-                effectiveFloorletVolatility_ = stdDev / std::sqrt(effectiveTime);
+                effectiveFloorletVolatility_ =
+                    effectiveTime > 0.0 ? stdDev / std::sqrt(effectiveTime) : 0.0;
             Real fixing = shiftedLn ? blackFormula(optionType, effStrike, forwardRate_, stdDev, 1.0, shift)
                                     : bachelierBlackFormula(optionType, effStrike, forwardRate_, stdDev, 1.0);
             return gearing_ * fixing;
