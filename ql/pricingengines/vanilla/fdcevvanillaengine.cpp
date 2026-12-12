@@ -229,7 +229,7 @@ namespace QuantLib {
             // from beta = 1 the failure is not tolerated, as in
             // AnalyticDriftedCEVEngine. To be called from a handler.
             void stopRetryingClosedForm() const {
-                if (std::fabs(beta_ - 1.0) >= 1.0e-2)
+                if (std::fabs(beta_ - 1.0) >= detail::cevBlackFallbackBandWidth)
                     throw;
                 closedFormFails_ = true;
             }
