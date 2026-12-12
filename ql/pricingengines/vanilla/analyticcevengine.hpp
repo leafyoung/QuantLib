@@ -75,9 +75,9 @@ namespace QuantLib {
         /*! Width of the neighbourhood of \f$ \beta = 1 \f$ inside which the
             Black-Scholes limit also replaces the closed form wherever the
             noncentral chi-squared evaluation fails, which it can when
-            \f$ \alpha^2 t \f$ is small, near the money, over a range of
-            \f$ \beta \f$ around one. Beyond this width the exception
-            propagates.
+            \f$ \alpha^2 t \f$ is small, at and away from the money, over a
+            range of \f$ \beta \f$ around one. Beyond this width the
+            exception propagates.
         */
         constexpr double cevBlackFallbackBandWidth = 1e-2;
 

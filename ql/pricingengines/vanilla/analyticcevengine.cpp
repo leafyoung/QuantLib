@@ -261,7 +261,7 @@ namespace QuantLib {
         // close to beta = 1, where the Black-Scholes limit is accurate;
         // other exceptions, including std::bad_alloc, propagate
         const bool nearBlackLimit = std::fabs(beta - 1.0) < detail::cevBlackFallbackBandWidth;
-        const auto blackLimit = [&]() -> Real {
+        const auto limitValue = [&]() -> Real {
             return cevBlackLimitValue(
                 payoff->optionType(), payoff->strike(), *calculator_,
                 *discountCurve_.currentLink(), maturity, discount);
@@ -276,11 +276,11 @@ namespace QuantLib {
         } catch (const std::domain_error&) {
             if (!nearBlackLimit)
                 throw;
-            results_.value = blackLimit();
+            results_.value = limitValue();
         } catch (const std::runtime_error&) {
             if (!nearBlackLimit)
                 throw;
-            results_.value = blackLimit();
+            results_.value = limitValue();
         }
     }
 
