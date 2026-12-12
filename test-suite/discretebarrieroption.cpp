@@ -676,6 +676,80 @@ BOOST_AUTO_TEST_CASE(testErrorMessages) {
     check(Barrier::DownOut, 90.0, 0.0, plain(Option::Call, 100.0), european(), spotMessage);
 }
 
+BOOST_AUTO_TEST_CASE(testMonitoringPeriod) {
+    BOOST_TEST_MESSAGE("Testing the monitoring-period constructor against the count...");
+
+    CommonVars vars;
+    // 364 days = 13 four-week periods, so the period gives 13 dates like the count
+    const Date expiry = vars.today + 364;
+    const Barrier::Type types[] = {Barrier::DownOut, Barrier::DownIn, Barrier::UpOut,
+                                   Barrier::UpIn};
+    const Real barriers[] = {90.0, 90.0, 110.0, 110.0};
+    for (Size i = 0; i < 4; ++i) {
+        BarrierOption byCount(types[i], barriers[i], 0.0,
+                              ext::make_shared<PlainVanillaPayoff>(Option::Call, 100.0),
+                              ext::make_shared<EuropeanExercise>(expiry));
+        byCount.setPricingEngine(ext::make_shared<AnalyticDiscreteBarrierEngine>(vars.process, 13));
+        BarrierOption byPeriod(types[i], barriers[i], 0.0,
+                               ext::make_shared<PlainVanillaPayoff>(Option::Call, 100.0),
+                               ext::make_shared<EuropeanExercise>(expiry));
+        byPeriod.setPricingEngine(
+            ext::make_shared<AnalyticDiscreteBarrierEngine>(vars.process, 4 * Weeks));
+        QL_CHECK_SMALL(byPeriod.NPV() - byCount.NPV(), 1.0e-12);
+        // a different period must change the price
+        byPeriod.setPricingEngine(
+            ext::make_shared<AnalyticDiscreteBarrierEngine>(vars.process, 1 * Weeks));
+        BOOST_CHECK(std::fabs(byPeriod.NPV() - byCount.NPV()) > 1.0e-3);
+    }
+
+    // a period longer than the life is a single monitoring date
+    BarrierOption longPeriod = vars.option(Barrier::DownOut, 90.0, Option::Call);
+    longPeriod.setPricingEngine(
+        ext::make_shared<AnalyticDiscreteBarrierEngine>(vars.process, 5 * Years));
+    QL_CHECK_SMALL(longPeriod.NPV() - vars.discrete(Barrier::DownOut, 90.0, Option::Call, 1),
+                   1.0e-12);
+
+    BOOST_CHECK_EXCEPTION(AnalyticDiscreteBarrierEngine(vars.process, 0 * Days), Error,
+                          ExpectedErrorMessage("the monitoring period must be positive"));
+    BOOST_CHECK_EXCEPTION(
+        AnalyticDiscreteBarrierEngine(vars.process, 12 * Hours), Error,
+        ExpectedErrorMessage("the monitoring period must be in days, weeks, months or years"));
+
+    // month periods give whole-month grids whatever the month lengths: 12 dates to maturity
+    BarrierOption monthly = vars.option(Barrier::DownOut, 90.0, Option::Call);
+    monthly.setPricingEngine(
+        ext::make_shared<AnalyticDiscreteBarrierEngine>(vars.process, 1 * Months));
+    QL_CHECK_SMALL(monthly.NPV() - vars.discrete(Barrier::DownOut, 90.0, Option::Call, 12),
+                   1.0e-12);
+
+    // a seasoned option on a surface with a fixed reference date: the whole grid is counted from
+    // that date, including the dates already past, not from the evaluation date
+    Settings::instance().evaluationDate() = vars.today + 2 * Months;
+    BarrierOption fixedReference = vars.option(Barrier::DownOut, 90.0, Option::Call);
+    fixedReference.setPricingEngine(
+        ext::make_shared<AnalyticDiscreteBarrierEngine>(vars.process, 1 * Months));
+    QL_CHECK_SMALL(fixedReference.NPV() - vars.discrete(Barrier::DownOut, 90.0, Option::Call, 12),
+                   1.0e-12);
+
+    // a floating volatility surface: the grid follows the evaluation date, so a seasoned option
+    // with the same remaining month grid prices like the count of dates still to come
+    const Date later = vars.today + 2 * Months;
+    const ext::shared_ptr<GeneralizedBlackScholesProcess> floating =
+        ext::make_shared<BlackScholesMertonProcess>(
+            Handle<Quote>(vars.spot),
+            Handle<YieldTermStructure>(flatRate(vars.today, vars.dividend, vars.dc)),
+            Handle<YieldTermStructure>(flatRate(vars.today, vars.rate, vars.dc)),
+            Handle<BlackVolTermStructure>(ext::make_shared<BlackConstantVol>(
+                0, NullCalendar(), Handle<Quote>(vars.vol), vars.dc)));
+    Settings::instance().evaluationDate() = later;
+    BarrierOption seasoned = vars.option(Barrier::DownOut, 90.0, Option::Call);
+    seasoned.setPricingEngine(
+        ext::make_shared<AnalyticDiscreteBarrierEngine>(floating, 1 * Months));
+    BarrierOption remaining = vars.option(Barrier::DownOut, 90.0, Option::Call);
+    remaining.setPricingEngine(ext::make_shared<AnalyticDiscreteBarrierEngine>(floating, 10));
+    QL_CHECK_SMALL(seasoned.NPV() - remaining.NPV(), 1.0e-12);
+}
+
 BOOST_AUTO_TEST_CASE(testQuoteChanges) {
     BOOST_TEST_MESSAGE("Testing that the engine reprices when the market data change...");
 

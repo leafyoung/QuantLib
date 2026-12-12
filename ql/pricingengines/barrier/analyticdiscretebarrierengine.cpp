@@ -69,6 +69,28 @@ namespace QuantLib {
         registerWith(process_);
     }
 
+    AnalyticDiscreteBarrierEngine::AnalyticDiscreteBarrierEngine(
+        ext::shared_ptr<GeneralizedBlackScholesProcess> process, const Period& monitoringPeriod)
+    : process_(std::move(process)), monitoringPeriod_(monitoringPeriod),
+      continuousEngine_(ext::make_shared<AnalyticBarrierEngine>(process_)) {
+        QL_REQUIRE(monitoringPeriod_.length() > 0, "the monitoring period must be positive");
+        QL_REQUIRE(monitoringPeriod_.units() == Days || monitoringPeriod_.units() == Weeks ||
+                       monitoringPeriod_.units() == Months || monitoringPeriod_.units() == Years,
+                   "the monitoring period must be in days, weeks, months or years");
+        registerWith(process_);
+    }
+
+    Size AnalyticDiscreteBarrierEngine::monitoringDates(const Date& expiry) const {
+        if (monitoringSteps_ > 0)
+            return monitoringSteps_;
+        // the dates reference + k*period before expiry, plus the expiry itself
+        const Date reference = process_->blackVolatility()->referenceDate();
+        Size dates = 1;
+        while (reference + static_cast<Integer>(dates) * monitoringPeriod_ < expiry)
+            ++dates;
+        return dates;
+    }
+
     void AnalyticDiscreteBarrierEngine::calculate() const {
 
         QL_REQUIRE(arguments_.rebate == 0.0,
@@ -97,8 +119,9 @@ namespace QuantLib {
             dynamic_cast<BarrierOption::arguments*>(continuousEngine_->getArguments());
         QL_REQUIRE(continuousArgs, "wrong argument type");
         *continuousArgs = arguments_;
-        continuousArgs->barrier = shiftedBarrier(arguments_.barrierType, arguments_.barrier, sigma,
-                                                 T / static_cast<Real>(monitoringSteps_));
+        const Time dt = T / static_cast<Real>(monitoringDates(expiry));
+        continuousArgs->barrier =
+            shiftedBarrier(arguments_.barrierType, arguments_.barrier, sigma, dt);
         continuousEngine_->reset();
         continuousEngine_->calculate();
 
