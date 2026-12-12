@@ -3069,9 +3069,12 @@ BOOST_AUTO_TEST_CASE(testBackwardLookingVarianceTime) {
         previous = current;
     }
 
-    BOOST_CHECK_THROW(backwardLookingVarianceTime(1.0, 0.5), Error);
-    BOOST_CHECK_THROW(backwardLookingVarianceTime(0.5, 1.0, 0.0), Error);
-    BOOST_CHECK_THROW(backwardLookingVarianceTime(0.5, 1.0, -1.0), Error);
+    BOOST_CHECK_EXCEPTION(backwardLookingVarianceTime(1.0, 0.5), Error,
+                          ExpectedErrorMessage("must not precede fixing start time"));
+    BOOST_CHECK_EXCEPTION(backwardLookingVarianceTime(0.5, 1.0, 0.0), Error,
+                          ExpectedErrorMessage("damping exponent (0) must be positive"));
+    BOOST_CHECK_EXCEPTION(backwardLookingVarianceTime(0.5, 1.0, -1.0), Error,
+                          ExpectedErrorMessage("damping exponent (-1) must be positive"));
 }
 
 BOOST_AUTO_TEST_CASE(testBlackONPricerDampingExponent) {
@@ -3139,8 +3142,10 @@ BOOST_AUTO_TEST_CASE(testBlackONPricerDampingExponent) {
     CHECK_OIS_NAN_SAFE("effective input, rate", rateA, rateB, 1e-14);
     CHECK_OIS_NAN_SAFE("effective input, volatility", effectiveVolA, sigma, 1e-12);
 
-    BOOST_CHECK_THROW(BlackCompoundingOvernightIndexedCouponPricer(vars.vol, false, 0.0), Error);
-    BOOST_CHECK_THROW(BlackCompoundingOvernightIndexedCouponPricer(vars.vol, false, -1.0), Error);
+    BOOST_CHECK_EXCEPTION(BlackCompoundingOvernightIndexedCouponPricer(vars.vol, false, 0.0),
+                          Error, ExpectedErrorMessage("damping exponent (0) must be positive"));
+    BOOST_CHECK_EXCEPTION(BlackCompoundingOvernightIndexedCouponPricer(vars.vol, false, -1.0),
+                          Error, ExpectedErrorMessage("damping exponent (-1) must be positive"));
 
     // the averaging pricer uses the linear damping
     {
