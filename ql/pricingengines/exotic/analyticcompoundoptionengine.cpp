@@ -67,7 +67,7 @@ namespace QuantLib {
                               DiscountFactor riskFreeDiscountMother,
                               Real standardDeviation,
                               Time maturity,
-                              Rate riskFreeRate) {
+                              Rate riskFreeRateMother) {
             CompoundOption::results results;
             results.reset();
             results.value = results.delta = results.gamma = results.vega = results.theta = 0.0;
@@ -80,7 +80,7 @@ namespace QuantLib {
             results.delta = -put.delta(spot);
             results.gamma = -put.gamma(spot);
             results.vega = -put.vega(maturity);
-            results.theta = riskFreeRate * discountedStrike - put.theta(spot, maturity);
+            results.theta = riskFreeRateMother * discountedStrike - put.theta(spot, maturity);
             return results;
         }
 
@@ -107,7 +107,9 @@ namespace QuantLib {
             results_ = noCriticalSpotResults(
                 payoffMother()->optionType(), strikeMother(), payoffDaughter(), spot(),
                 dividendDiscountDaughter(), riskFreeDiscountDaughter(), riskFreeDiscountMother(),
-                stdDeviationDaughter(), residualTimeDaughter(), riskFreeRateDaughter());
+                stdDeviationDaughter(), residualTimeDaughter(),
+                process_->riskFreeRate()->zeroRate(residualTimeMother(), Continuous,
+                                                   NoFrequency));
             return;
         }
 
