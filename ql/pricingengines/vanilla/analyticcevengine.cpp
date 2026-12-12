@@ -25,6 +25,8 @@
 #include <ql/pricingengines/vanilla/analyticcevengine.hpp>
 #include <boost/math/distributions/non_central_chi_squared.hpp>
 #include <boost/math/special_functions/gamma.hpp>
+#include <cmath>
+#include <stdexcept>
 #include <utility>
 
 namespace QuantLib {
@@ -40,21 +42,43 @@ namespace QuantLib {
         return std::pow(f, 2.0*(1.0-beta_))/squared(alpha_*(1.0-beta_));
     }
 
+    namespace {
+
+        // Black formula at the local volatility alpha*f^(beta-1) of
+        // dF = alpha*F^beta*dW, taken at the geometric mean of the forward and the
+        // strike, which follows the skew of the closed form to first order in beta-1.
+        Real blackLimit(
+            Option::Type type, Real strike, Real f0, Real alpha, Real beta, Time t) {
+            const Real level = strike > 0.0 ? Real(std::sqrt(f0*strike)) : f0;
+            return blackFormula(type, strike, f0,
+                                alpha*std::pow(level, beta-1.0)*std::sqrt(t), 1.0);
+        }
+
+    }
+
     Real CEVCalculator::value(
         Option::Type optionType, Real strike, Time t) const {
 
-        // At beta=1 the model is geometric Brownian motion and the closed form
-        // degenerates (the degrees of freedom diverge, so the chi-squared
-        // distributions below throw); within 1e-4 of it the Black formula at the
-        // local volatility is used instead. The closed form can still fail
-        // further out for very short maturities.
-        if (std::fabs(beta_ - 1.0) < 1.0e-4) {
-            // Local volatility alpha*f^(beta-1) of dF = alpha*F^beta*dW,
-            // taken at the geometric mean of the forward and the strike.
-            const Real level = strike > 0.0 ? Real(std::sqrt(f0_*strike)) : f0_;
-            return blackFormula(optionType, strike, f0_,
-                                alpha_*std::pow(level, beta_-1.0)*std::sqrt(t), 1.0);
+        // Within the narrow band the closed form degenerates (the degrees of
+        // freedom diverge) and the Black formula at the local volatility is
+        // used. A little further out the closed form can still fail to
+        // converge; there the same limit is the fallback.
+        if (std::fabs(beta_ - 1.0) < detail::cevBlackLimitBandWidth)
+            return blackLimit(optionType, strike, f0_, alpha_, beta_, t);
+
+        try {
+            return closedForm(optionType, strike, t);
+        } catch (const std::domain_error&) {
+            if (std::fabs(beta_ - 1.0) >= detail::cevBlackFallbackBandWidth)
+                throw;
+        } catch (const std::runtime_error&) {
+            if (std::fabs(beta_ - 1.0) >= detail::cevBlackFallbackBandWidth)
+                throw;
         }
+        return blackLimit(optionType, strike, f0_, alpha_, beta_, t);
+    }
+
+    Real CEVCalculator::closedForm(Option::Type optionType, Real strike, Time t) const {
 
         typedef boost::math::non_central_chi_squared_distribution<Real>
             nc_chi2;

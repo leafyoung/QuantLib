@@ -283,6 +283,71 @@ BOOST_AUTO_TEST_CASE(testAnalyticCevEngineBetaOneLargeForward) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testAnalyticCevEngineBlackFallback) {
+    BOOST_TEST_MESSAGE("Testing the analytic CEV engine fallback to the Black limit...");
+
+    // Just outside the narrow band the noncentral chi-squared evaluation can
+    // fail for short maturities; within 1e-2 of beta = 1 the engine then prices
+    // with the Black limit at the local volatility alpha*f^(beta-1) taken at the
+    // geometric mean of the forward and the strike.
+    const Date today = Date(22, February, 2018);
+    const DayCounter dc = Actual365Fixed();
+    Settings::instance().evaluationDate() = today;
+
+    const Real f0 = 100.0, vol = 0.2;
+    const Handle<YieldTermStructure> rTS(flatRate(today, 0.05, dc));
+
+    // a one-day option throws in the closed form at all of these
+    const Date expiry = today + 1;
+    const Time t = dc.yearFraction(today, expiry);
+    const DiscountFactor discount = rTS->discount(expiry);
+    for (Real beta : std::vector<Real>{0.999, 0.9998, 1.00011, 1.001}) {
+        const Real alpha = vol * std::pow(f0, 1.0 - beta);
+        for (Real strike : std::vector<Real>{80.0, 100.0, 120.0}) {
+            for (Option::Type type : {Option::Call, Option::Put}) {
+                VanillaOption option(ext::make_shared<PlainVanillaPayoff>(type, strike),
+                                     ext::make_shared<EuropeanExercise>(expiry));
+                option.setPricingEngine(
+                    ext::make_shared<AnalyticCEVEngine>(f0, alpha, beta, rTS));
+                const Real npv = option.NPV();
+                const Real localVol =
+                    alpha * std::pow(std::sqrt(f0 * strike), beta - 1.0);
+                const Real expected =
+                    discount * blackFormula(type, strike, f0, localVol * std::sqrt(t));
+                QL_CHECK_SMALL(npv - expected, 1e-10);
+                // and it is the lognormal price at the volatility vol up to the skew
+                const Real lognormal =
+                    discount * blackFormula(type, strike, f0, vol * std::sqrt(t));
+                QL_CHECK_SMALL(npv - lognormal, 1e-3);
+            }
+        }
+    }
+
+    // a one-year option: the closed form works just outside the narrow band, and
+    // the Black limit agrees with it to first order in beta - 1
+    const Date longExpiry = today + 1 * Years;
+    const Time longT = dc.yearFraction(today, longExpiry);
+    const DiscountFactor longDiscount = rTS->discount(longExpiry);
+    const Real beta = 1.00011;
+    const Real alpha = vol * std::pow(f0, 1.0 - beta);
+    for (Option::Type type : {Option::Call, Option::Put}) {
+        VanillaOption option(ext::make_shared<PlainVanillaPayoff>(type, 120.0),
+                             ext::make_shared<EuropeanExercise>(longExpiry));
+        option.setPricingEngine(ext::make_shared<AnalyticCEVEngine>(f0, alpha, beta, rTS));
+        const Real localVol = alpha * std::pow(std::sqrt(f0 * 120.0), beta - 1.0);
+        const Real limit =
+            longDiscount * blackFormula(type, 120.0, f0, localVol * std::sqrt(longT));
+        QL_CHECK_SMALL(option.NPV() - limit, 1e-4);
+    }
+
+    // beyond the fallback band a failure of the closed form is not masked
+    VanillaOption far(ext::make_shared<PlainVanillaPayoff>(Option::Call, 100.0),
+                      ext::make_shared<EuropeanExercise>(expiry));
+    far.setPricingEngine(ext::make_shared<AnalyticCEVEngine>(
+        f0, vol * std::pow(f0, 1.0 - 1.02), 1.02, rTS));
+    BOOST_CHECK_THROW(far.NPV(), std::exception);
+}
+
 BOOST_AUTO_TEST_CASE(testAnalyticCevEngineBlackBandContinuity) {
     BOOST_TEST_MESSAGE("Testing analytic CEV engine across the edge of the Black band...");
 
