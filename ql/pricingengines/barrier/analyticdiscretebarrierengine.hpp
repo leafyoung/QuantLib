@@ -25,6 +25,7 @@
 #define quantlib_analytic_discrete_barrier_engine_hpp
 
 #include <ql/pricingengines/barrier/analyticbarrierengine.hpp>
+#include <ql/time/period.hpp>
 
 namespace QuantLib {
 
@@ -37,19 +38,23 @@ namespace QuantLib {
         \f$ H e^{\pm\beta\sigma\sqrt{\Delta t}} \f$ (up barriers +, down
         barriers -), where \f$ \beta = -\zeta(1/2)/\sqrt{2\pi} \approx 0.5826 \f$.
 
-        The barrier is observed at \f$ N \f$ equally spaced dates
-        \f$ i \Delta t \f$, \f$ i = 1, \ldots, N \f$, \f$ \Delta t = T/N \f$,
-        the first one step after the reference date of the volatility term
-        structure and the last at maturity.  The grid is rebuilt from the
-        reference date of the volatility term structure (the evaluation date
-        for a floating one) at every calculation, so for a seasoned option
-        \f$ N \f$ must be the number of dates still to come, assumed equally
-        spaced from that date to maturity; a stub before the first remaining
-        date cannot be represented.  Only plain-vanilla European
-        payoffs without rebate are supported.  \f$ \sigma \f$ is the Black volatility at the
-        expiry and the strike and \f$ T \f$ the time to expiry on the clock
-        of the volatility surface; the result is stated for a constant
-        volatility.  When the strike lies beyond the barrier (up call with
+        The correction assumes \f$ N \f$ equally spaced monitoring dates, the
+        last at maturity, and \f$ \Delta t = T/N \f$.  The grid is rebuilt from
+        the reference date of the volatility term structure (the
+        settlement-adjusted evaluation date for a floating one) at every
+        calculation, so a seasoned option needs either the number \f$ N \f$
+        of dates still to come, or the monitoring period.  With a period,
+        \f$ N \f$ is the number of dates reference date plus \f$ k \f$
+        periods, \f$ k \ge 1 \f$, that fall before maturity, plus maturity itself (calendar
+        dates, no business-day adjustment); the correction uses their
+        average spacing \f$ \Delta t = T/N \f$, so a last interval shorter
+        than a period counts as one step.  A period longer than the life is a
+        single date.  A stub before the first remaining date cannot be
+        represented.  Only plain-vanilla European payoffs without rebate are
+        supported.  \f$ \sigma \f$ is the Black volatility at the expiry and
+        the strike and \f$ T \f$ the time to expiry on the clock of the
+        volatility surface; the result is stated for a constant volatility.
+        When the strike lies beyond the barrier (up call with
         \f$ K \ge H \f$, down put with \f$ K \le H \f$) the last monitoring
         date decides the payoff and the result is exact: zero for a
         knock-out, the vanilla price for a knock-in.
@@ -79,11 +84,16 @@ namespace QuantLib {
       public:
         AnalyticDiscreteBarrierEngine(ext::shared_ptr<GeneralizedBlackScholesProcess> process,
                                       Size monitoringSteps);
+        //! monitoring every \p monitoringPeriod, counted from the volatility reference date
+        AnalyticDiscreteBarrierEngine(ext::shared_ptr<GeneralizedBlackScholesProcess> process,
+                                      const Period& monitoringPeriod);
         void calculate() const override;
 
       private:
+        Size monitoringDates(const Date& expiry) const;
         ext::shared_ptr<GeneralizedBlackScholesProcess> process_;
-        Size monitoringSteps_;
+        Size monitoringSteps_ = 0; // zero when the period is used
+        Period monitoringPeriod_;
         ext::shared_ptr<AnalyticBarrierEngine> continuousEngine_;
     };
 
