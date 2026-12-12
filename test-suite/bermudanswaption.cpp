@@ -38,6 +38,7 @@
 #include <ql/pricingengines/swaption/treeswaptionengine.hpp>
 #include <ql/shared_ptr.hpp>
 #include <ql/termstructures/yield/flatforward.hpp>
+#include <ql/time/daycounters/actual360.hpp>
 #include <ql/time/daycounters/thirty360.hpp>
 #include <ql/time/schedule.hpp>
 
@@ -311,6 +312,163 @@ BOOST_AUTO_TEST_CASE(testCachedG2Values) {
                         << "expected:   " << expectedTree[i]);
         }
     }
+}
+
+BOOST_AUTO_TEST_CASE(testG2SwaptionEngineDayCount) {
+    BOOST_TEST_MESSAGE(
+        "Testing that G2SwaptionEngine respects the fixed leg's own day "
+        "count...");
+
+    // Regression test: G2SwaptionEngine must build the fixed-leg cashflows
+    // from each coupon's accrualPeriod() on the swap's own fixed-leg day
+    // count; a curve-day-count construction prices a different swap than
+    // the one given. A day-count mismatch is easy to miss because a
+    // relative tolerance that passes on matching day counters says nothing
+    // about the mismatched case. Parameters (realistic G2++, an Act/360
+    // annual fixed leg on a Euribor6M swap vs an Act/365F curve) make the
+    // discrepancy a multi-percent gap that any sane tolerance rejects.
+
+    Date today(15, September, 2016);
+    Settings::instance().evaluationDate() = today;
+
+    RelinkableHandle<YieldTermStructure> termStructure;
+    auto index = ext::make_shared<Euribor6M>(termStructure);
+    Calendar calendar = index->fixingCalendar();
+    Date settlement = calendar.advance(today, 2, Days);
+    termStructure.linkTo(flatRate(settlement, 0.03, Actual365Fixed()));
+
+    Date start = calendar.advance(settlement, 5, Years);
+    Date maturity = calendar.advance(start, 10, Years);
+    Schedule floatSchedule(start, maturity, Period(Semiannual), calendar,
+                           ModifiedFollowing, ModifiedFollowing,
+                           DateGeneration::Forward, false);
+
+    const Real a=0.77, sigma=0.022, b=0.083, eta=0.0107, rho=-0.7;
+    const auto g2Model =
+        ext::make_shared<G2>(termStructure, a, sigma, b, eta, rho);
+
+    // The second variant adds an irregular first period (a 3-month front
+    // stub): a first-coupon-only regression is then a multi-percent gap
+    // instead of one coupon's error averaged away over the leg, and the
+    // stub exercises accrualPeriod()'s reference-period handling.
+    for (Date firstDate : { Date(), start + Period(3, Months) }) {
+        const std::string variant =
+            (firstDate == Date() ? "regular schedule" : "front-stub schedule");
+        BOOST_TEST_CONTEXT(variant) {
+            Schedule fixedSchedule(start, maturity, Period(Annual), calendar,
+                                   Unadjusted, Unadjusted,
+                                   DateGeneration::Forward, false, firstDate);
+
+            auto probeSwap = ext::make_shared<VanillaSwap>(
+                Swap::Payer, 1000.0,
+                fixedSchedule, 0.0, Actual360(),
+                floatSchedule, index, 0.0, index->dayCounter());
+            probeSwap->setPricingEngine(
+                ext::make_shared<DiscountingSwapEngine>(termStructure));
+            const Rate atmRate = probeSwap->fairRate();
+
+            auto swap = ext::make_shared<VanillaSwap>(
+                Swap::Payer, 1000.0,
+                fixedSchedule, atmRate, Actual360(),
+                floatSchedule, index, 0.0, index->dayCounter());
+            swap->setPricingEngine(
+                ext::make_shared<DiscountingSwapEngine>(termStructure));
+
+            const auto swaption = ext::make_shared<Swaption>(
+                swap, ext::make_shared<EuropeanExercise>(start));
+
+            swaption->setPricingEngine(
+                ext::make_shared<G2SwaptionEngine>(g2Model, 10.0, 400));
+            const Real analyticNPV = swaption->NPV();
+
+            swaption->setPricingEngine(
+                ext::make_shared<FdG2SwaptionEngine>(
+                    g2Model, 50, 200, 200, 0, 1e-4));
+            const Real fdmNPV = swaption->NPV();
+
+            // cached regression values: the analytic engine is
+            // deterministic, and a tight tolerance makes any change to the
+            // coupon amounts -- e.g. a first-coupon-only regression, whose
+            // sub-percent NPV effect is invisible in the loose
+            // engine-consistency check above -- fail here.
+            //
+            // The cached values depend on the floating-leg coupon mode
+            // (at-par vs indexed), as in testCachedG2Values.
+            const bool atParCoupons =
+                IborCoupon::Settings::instance().usingAtParCoupons();
+            const Real expectedAnalytic =
+                firstDate == Date() ?
+                    (atParCoupons ? 37.5464482392 : 37.5450655728) :
+                    (atParCoupons ? 37.5262419307 : 37.5248589991);
+            QL_CHECK_CLOSE(analyticNPV, expectedAnalytic, 1e-6);
+
+            // a loose tolerance: this only needs to catch a multi-percent
+            // day-count mismatch, not to certify the analytic/FDM agreement
+            // to high precision
+            QL_CHECK_CLOSE(analyticNPV, fdmNPV, 2.0);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testG2SwaptionEngineZeroFixedRate) {
+    BOOST_TEST_MESSAGE(
+        "Testing G2SwaptionEngine on a swap with a zero fixed rate...");
+
+    // Regression test: G2SwaptionEngine must price the fixed leg from each
+    // coupon's own accrual period times the (possibly spread-corrected)
+    // rate it actually prices, so that a swap whose own fixed rate is
+    // exactly 0 -- a legitimate instrument (e.g. with a nonzero
+    // floating-leg spread) -- still prices its coupons off the
+    // nonzero spread-adjusted rate: a zero swap fixed rate must not
+    // collapse them to zero. testG2SwaptionEngineDayCount covers the
+    // day-count form of the same requirement; this one covers the rate
+    // form.
+
+    Date today(15, September, 2016);
+    Settings::instance().evaluationDate() = today;
+
+    RelinkableHandle<YieldTermStructure> termStructure;
+    auto index = ext::make_shared<Euribor6M>(termStructure);
+    Calendar calendar = index->fixingCalendar();
+    Date settlement = calendar.advance(today, 2, Days);
+    termStructure.linkTo(flatRate(settlement, 0.03, Actual365Fixed()));
+
+    Date start = calendar.advance(settlement, 5, Years);
+    Date maturity = calendar.advance(start, 10, Years);
+    Schedule fixedSchedule(start, maturity, Period(Annual), calendar,
+                           Unadjusted, Unadjusted,
+                           DateGeneration::Forward, false);
+    Schedule floatSchedule(start, maturity, Period(Semiannual), calendar,
+                           ModifiedFollowing, ModifiedFollowing,
+                           DateGeneration::Forward, false);
+
+    const Spread spread = 0.01;
+    auto swap = ext::make_shared<VanillaSwap>(
+        Swap::Payer, 1000.0,
+        fixedSchedule, 0.0, Actual360(),
+        floatSchedule, index, spread, index->dayCounter());
+    swap->setPricingEngine(
+        ext::make_shared<DiscountingSwapEngine>(termStructure));
+
+    const auto swaption = ext::make_shared<Swaption>(
+        swap, ext::make_shared<EuropeanExercise>(start));
+
+    const Real a=0.77, sigma=0.022, b=0.083, eta=0.0107, rho=-0.7;
+    const auto g2Model =
+        ext::make_shared<G2>(termStructure, a, sigma, b, eta, rho);
+
+    swaption->setPricingEngine(
+        ext::make_shared<G2SwaptionEngine>(g2Model, 10.0, 400));
+    const Real analyticNPV = swaption->NPV();
+
+    swaption->setPricingEngine(
+        ext::make_shared<FdG2SwaptionEngine>(g2Model, 50, 200, 200, 0, 1e-4));
+    const Real fdmNPV = swaption->NPV();
+
+    // a loose tolerance: this only needs to catch the zero-fixed-rate
+    // coupon being wrongly collapsed to 0, not to certify analytic/FDM
+    // agreement to high precision
+    QL_CHECK_CLOSE(analyticNPV, fdmNPV, 2.0);
 }
 
 BOOST_AUTO_TEST_CASE(testG2SwaptionEngineCashSettlement) {
