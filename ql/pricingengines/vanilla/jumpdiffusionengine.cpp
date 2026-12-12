@@ -34,14 +34,15 @@ namespace QuantLib {
     namespace {
 
         // Number of terms after which the tail of the mixture is below accuracy.
-        // With lambda' the intensity times the mean jump factor, the call and put
-        // legs weigh the terms by Poisson(lambda' t) and by a
-        // multiple exp(rawMean - mean) of Poisson(rawMean), with rawMean the
-        // intensity times t; each tail is bounded with Bernstein's inequality
+        // With lambda' the intensity times the mean jump factor, the call leg
+        // weighs the terms by Poisson(lambda' t) and the put leg by
+        // Poisson(rawMean), with rawMean the intensity times t; each tail is
+        // bounded with Bernstein's inequality
         // P(X >= m + x) <= exp(-x^2 / (2 (m + x/3))) for the larger mean. The
         // stopping test compares the weighted ratio of the last addendum to the
         // running sum of each result, which can exceed one by a large factor, so
-        // the bound is doubled in x to leave room for it.
+        // the exponent is widened by the gap between the two means and the bound
+        // is doubled in x to leave room for it.
         Size poissonTruncationBound(Real mean, Real rawMean, Real accuracy) {
             Real exponent = -std::log(std::max<Real>(accuracy, QL_EPSILON));
             exponent = std::max<Real>(exponent, 1.0) + std::fabs(rawMean - mean);
