@@ -98,8 +98,8 @@ namespace QuantLib {
         Brigo, Damiano, and Fabio Mercurio, 2006. Interest Rate Models -
         Theory and Practice, 2nd edition, Springer: section 15.3 (the
         Jarrow-Yildirim model), section 16.3 (the year-on-year swap under
-        the model; the convexity factor implemented by yoyConvexity is
-        equation 16.15) and section 17.1 (the Jarrow-Yildirim caplet, of
+        the model; the convexity factor implemented by yoyConvexity) and
+        section 17.1 (the Jarrow-Yildirim caplet, of
         which the zero-coupon option is the first-period case).
 
         \test the closed forms are checked against numerical quadrature and
