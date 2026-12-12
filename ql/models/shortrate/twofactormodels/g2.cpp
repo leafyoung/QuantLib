@@ -171,7 +171,7 @@ namespace QuantLib {
         // product signed correctly, and Brent then bisects off the finite
         // side. Uniqueness of the root is guaranteed while the coupon
         // amounts rate*accrualPeriod are all positive, which makes the
-        // solved function strictly decreasing; negative amounts leave it
+        // solved function strictly increasing; negative amounts leave it
         // non-monotone and the decomposition does not then provide the
         // guarantee. The engine's own spread correction can produce
         // negative amounts on ordinary positive-spread swaps, so the solve
