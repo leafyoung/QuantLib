@@ -53,7 +53,8 @@ namespace QuantLib {
                  approximate at one or two monitoring dates.  With a
                  single date every payoff is decided at maturity, but only
                  the shapes beyond the barrier are priced exactly; the
-                 others are off by several percent, and a knock-in that
+                 others are off by several percent for regular barriers
+                 and by far more for reverse ones, and a knock-in that
                  cannot be triggered still gets a positive price.  Reverse
                  barriers (up calls, down puts) are much less accurate at
                  coarse monitoring; a knock-in carries the opposite-signed
