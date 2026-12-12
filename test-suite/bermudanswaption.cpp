@@ -839,6 +839,166 @@ BOOST_AUTO_TEST_CASE(testBermudanOISSwaptionPreservesFeatures) {
                     << ", plain=" << compoundValue << ")");
 }
 
+BOOST_AUTO_TEST_CASE(testG2SwaptionEngineYBracket) {
+    BOOST_TEST_MESSAGE(
+        "Testing G2 swaption label-swap invariance (payer and receiver) of "
+        "the y-solve bracket...");
+
+    // Regression test: G2::swaption's inner solve for the critical y state
+    // must bracket the root whichever factor carries which label. The x and
+    // y factors are interchangeable labels for the same G2++ model, so a
+    // y-bracket scaled to sigmay_ alone (+-max(10*sigmay_,1)) misses the
+    // root when the slower-reverting factor (smaller reversion speed,
+    // larger accumulated variance) is labeled x, as with a < b here, while
+    // x is integrated over a wider, sigmax_-scaled range. Swapping only the
+    // labels (a<->b, sigma<->eta) on the identical model prices the same
+    // state without error, and being the same model must give the same
+    // price.
+
+    Date today(15, September, 2016);
+    Settings::instance().evaluationDate() = today;
+
+    RelinkableHandle<YieldTermStructure> termStructure;
+    auto index = ext::make_shared<Euribor6M>(termStructure);
+    Calendar calendar = index->fixingCalendar();
+    Date settlement = calendar.advance(today, 2, Days);
+    termStructure.linkTo(flatRate(settlement, 0.03, Actual365Fixed()));
+
+    Date start = calendar.advance(settlement, 10, Years);
+    Date maturity = calendar.advance(start, 30, Years);
+    Schedule fixedSchedule(start, maturity, Period(Annual), calendar,
+                           Unadjusted, Unadjusted,
+                           DateGeneration::Forward, false);
+    Schedule floatSchedule(start, maturity, Period(Semiannual), calendar,
+                           ModifiedFollowing, ModifiedFollowing,
+                           DateGeneration::Forward, false);
+
+    const auto probeSwap = ext::make_shared<VanillaSwap>(
+        Swap::Payer, 1000.0,
+        fixedSchedule, 0.0, index->dayCounter(),
+        floatSchedule, index, 0.0, index->dayCounter());
+    probeSwap->setPricingEngine(
+        ext::make_shared<DiscountingSwapEngine>(termStructure));
+    const Rate atmRate = probeSwap->fairRate();
+
+    // The slow-reversion factor (a = 0.05 < b = 0.3) is labeled x: the
+    // labeling whose y-bracket must widen. Two parameterizations and one
+    // moneyness offset: the widening condition depends on the mu/lambda
+    // landscape, and the identity must hold away from the exact ATM state.
+    const Real rho = -0.5;
+    const Real paramSets[][4] = {{0.05, 0.02, 0.3, 0.01},
+                                 {0.05, 0.05, 0.3, 0.005}};
+    for (const auto& p : paramSets) {
+        const Real a = p[0], sigma = p[1], b = p[2], eta = p[3];
+        for (Real strikeOffset : {0.0, 0.005}) {
+            const Rate strike = atmRate + strikeOffset;
+
+            const auto swap = ext::make_shared<VanillaSwap>(
+                Swap::Payer, 1000.0,
+                fixedSchedule, strike, index->dayCounter(),
+                floatSchedule, index, 0.0, index->dayCounter());
+            swap->setPricingEngine(
+                ext::make_shared<DiscountingSwapEngine>(termStructure));
+            const auto swaption = ext::make_shared<Swaption>(
+                swap, ext::make_shared<EuropeanExercise>(start));
+
+            const auto g2Model =
+                ext::make_shared<G2>(termStructure, a, sigma, b, eta, rho);
+            swaption->setPricingEngine(
+                ext::make_shared<G2SwaptionEngine>(g2Model, 10.0, 400));
+
+            Real npv = Null<Real>();
+            try {
+                npv = swaption->NPV();
+            } catch (const Error& e) {
+                BOOST_ERROR("G2SwaptionEngine threw on a valid state with "
+                            "the slow-reverting factor labeled x: "
+                            << e.what());
+                return;
+            }
+
+            // same model, labels swapped: must price identically
+            const auto g2ModelRelabeled =
+                ext::make_shared<G2>(termStructure, b, eta, a, sigma, rho);
+            swaption->setPricingEngine(
+                ext::make_shared<G2SwaptionEngine>(g2ModelRelabeled, 10.0, 400));
+            const Real npvRelabeled = swaption->NPV();
+
+            // the label-swap identity holds to the outer x-integration's
+            // discretization noise: the segment rule samples the two
+            // labelings on different grids, leaving ~1e-5 relative
+            // disagreement at off-ATM states on this engine at 400
+            // intervals (gone at 4000)
+            const Real tol =
+                1.0e-4 * std::max<Real>(std::fabs(npvRelabeled), 1.0);
+            if (std::fabs(npv - npvRelabeled) > tol) {
+                BOOST_ERROR("G2SwaptionEngine should price identically under "
+                            "the two equivalent factor labelings: "
+                            << npv << " vs " << npvRelabeled);
+            }
+
+            // the receiver side (w = -1) runs the other branch of the
+            // payoff sign; the same label-swap identity must hold there
+            const auto receiverSwap = ext::make_shared<VanillaSwap>(
+                Swap::Receiver, 1000.0,
+                fixedSchedule, strike, index->dayCounter(),
+                floatSchedule, index, 0.0, index->dayCounter());
+            receiverSwap->setPricingEngine(
+                ext::make_shared<DiscountingSwapEngine>(termStructure));
+            const auto receiverSwaption =
+                ext::make_shared<Swaption>(
+                    receiverSwap, ext::make_shared<EuropeanExercise>(start));
+            receiverSwaption->setPricingEngine(
+                ext::make_shared<G2SwaptionEngine>(g2Model, 10.0, 400));
+            const Real receiverNpv = receiverSwaption->NPV();
+            receiverSwaption->setPricingEngine(
+                ext::make_shared<G2SwaptionEngine>(g2ModelRelabeled, 10.0, 400));
+            const Real receiverNpvRelabeled = receiverSwaption->NPV();
+
+            if (std::fabs(receiverNpv - receiverNpvRelabeled) > tol) {
+                BOOST_ERROR("G2SwaptionEngine should price the receiver side "
+                            "identically under the two equivalent factor "
+                            "labelings: " << receiverNpv << " vs "
+                            << receiverNpvRelabeled);
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(testG2SwaptionRejectsMalformedArguments) {
+    BOOST_TEST_MESSAGE("Testing G2::swaption with malformed arguments...");
+
+    Date today(15, September, 2016);
+    Settings::instance().evaluationDate() = today;
+
+    Handle<YieldTermStructure> termStructure(flatRate(today, 0.03, Actual365Fixed()));
+    G2 model(termStructure, 0.1, 0.01, 0.2, 0.012, -0.5);
+
+    // no underlying swap
+    Swaption::arguments arguments;
+    arguments.nominal = 1.0;
+    BOOST_CHECK_THROW(model.swaption(arguments, 0.03, 6.0, 16), Error);
+
+    // fixed pay dates that do not match the underlying fixed leg
+    auto index = ext::make_shared<Euribor6M>(termStructure);
+    Schedule fixedSchedule(today + 1*Years, today + 5*Years, Period(Annual),
+                           index->fixingCalendar(), Unadjusted, Unadjusted,
+                           DateGeneration::Forward, false);
+    Schedule floatSchedule(today + 1*Years, today + 5*Years, Period(Semiannual),
+                           index->fixingCalendar(), ModifiedFollowing,
+                           ModifiedFollowing, DateGeneration::Forward, false);
+    arguments.swap = ext::make_shared<VanillaSwap>(
+        Swap::Payer, 1.0, fixedSchedule, 0.03, index->dayCounter(),
+        floatSchedule, index, 0.0, index->dayCounter());
+    arguments.fixedPayDates = {today + 2*Years};
+    BOOST_CHECK_THROW(model.swaption(arguments, 0.03, 6.0, 16), Error);
+
+    // more fixed pay dates than fixed-leg coupons
+    arguments.fixedPayDates.assign(
+        arguments.swap->fixedLeg().size() + 1, today + 2*Years);
+    BOOST_CHECK_THROW(model.swaption(arguments, 0.03, 6.0, 16), Error);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE_END()

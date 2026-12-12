@@ -160,6 +160,34 @@ namespace QuantLib {
         return -std::expm1(-x*t)/x;
     }
 
+    namespace {
+        // A sigmay_-scaled bracket can miss the root when the
+        // slower-reverting factor is labeled x, since x is integrated over
+        // a wider, sigmax_-scaled range; the bracket must contain the root
+        // for either factor labeling, so it grows until the endpoint values
+        // have opposite signs (or the growth cap is reached and Brent
+        // reports the root as not bracketed). Endpoint values may overflow
+        // to +-inf at extreme x; an infinite endpoint still leaves the
+        // product signed correctly, and Brent then bisects off the finite
+        // side. The root is unique for any sign of the coupon amounts, since
+        // they share the sign of the rate and the last one is 1 + c_n, which
+        // is positive for any realistic rate. The engine's own spread
+        // correction makes the amounts negative when it exceeds the fixed
+        // rate; there the endpoint values can overflow to NaN at long
+        // maturities or large volatilities, and the root is then reported as
+        // not bracketed.
+        template <class F>
+        Real widenedYBracket(const F& function, Real bound) {
+            Real fLower = function(-bound), fUpper = function(bound);
+            for (Size attempt = 0; fLower * fUpper >= 0.0 && attempt < 20; ++attempt) {
+                bound *= 2.0;
+                fLower = function(-bound);
+                fUpper = function(bound);
+            }
+            return bound;
+        }
+    }
+
     class G2::SwaptionPricingFunction {
       public:
         SwaptionPricingFunction(Real a,
@@ -219,7 +247,10 @@ namespace QuantLib {
             SolvingFunction function(lambda, Bb_) ;
             Brent s1d;
             s1d.setMaxEvaluations(1000);
-            Real searchBound = std::max(10.0*sigmay_, 1.0);
+            // widen until the bracket contains the root, whichever way the
+            // two factor labels are assigned
+            Real searchBound = widenedYBracket(function,
+                                               std::max<Real>(10.0*sigmay_, 1.0));
             Real yb = s1d.solve(function, 1e-6, 0.00, -searchBound, searchBound);
 
             Real h1 = (yb - muy_)/(sigmay_*txy) -
@@ -272,6 +303,12 @@ namespace QuantLib {
 
         QL_REQUIRE(arguments.nominal != Null<Real>(),
                    "non-constant nominals are not supported yet");
+        QL_REQUIRE(arguments.swap, "underlying swap not set");
+        QL_REQUIRE(arguments.swap->fixedLeg().size() ==
+                       arguments.fixedPayDates.size(),
+                   "fixed leg size (" << arguments.swap->fixedLeg().size()
+                   << ") does not match number of fixed pay dates ("
+                   << arguments.fixedPayDates.size() << ")");
 
         auto settlement = termStructure()->referenceDate();
         auto dayCounter = termStructure()->dayCounter();
