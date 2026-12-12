@@ -1715,6 +1715,13 @@ BOOST_AUTO_TEST_CASE(testAnalyticCevEngineBlackFallback) {
                                                        vol * std::sqrt(longT));
         QL_CHECK_SMALL(option.NPV() - limit, 5e-2);
     }
+
+    // beyond the fallback width the failure of the closed form propagates
+    VanillaOption failing(ext::make_shared<PlainVanillaPayoff>(Option::Call, 100.0),
+                          ext::make_shared<EuropeanExercise>(expiry));
+    failing.setPricingEngine(ext::make_shared<AnalyticCEVEngine>(
+        f0, 0.001 * std::pow(f0, 1.0 - 0.95), 0.95, rTS));
+    BOOST_CHECK_THROW(failing.NPV(), std::exception);
 }
 
 BOOST_AUTO_TEST_CASE(testAnalyticCevEngineBlackBandContinuity) {
