@@ -56,10 +56,10 @@ namespace QuantLib {
         // The period payoff clamped between the local floor and cap is the floor itself plus a
         // long option struck at the floored level and a short one struck at the capped level.
         // A put struck at or below zero is worthless and is skipped.
-        const Real floor = arguments_.localFloor == Null<Real>() ? Real(0.0) :
+        const Real localFloor = arguments_.localFloor == Null<Real>() ? Real(0.0) :
                                                                    arguments_.localFloor;
         const Real sgn = moneyness->optionType() == Option::Call ? 1.0 : -1.0;
-        std::vector<std::pair<Real, Real>> legs(1, {moneyness->strike() + sgn * floor, 1.0});
+        std::vector<std::pair<Real, Real>> legs(1, {moneyness->strike() + sgn * localFloor, 1.0});
         if (arguments_.localCap != Null<Real>())
             legs.emplace_back(moneyness->strike() + sgn * arguments_.localCap, -1.0);
 
@@ -100,9 +100,9 @@ namespace QuantLib {
                                     resetDates[i-1]);
 
             // the amount received whatever the path, in units of the spot at the reset date
-            Real bond = weight * discount * underlying * floor;
+            Real bond = weight * discount * underlying * localFloor;
             results_.value += bond;
-            results_.delta += weight * discount * floor;
+            results_.delta += weight * discount * localFloor;
             results_.theta += q.equivalentRate(rfdc, Continuous, NoFrequency, resetDates[i - 1],
                                                resetDates[i]) * bond;
             results_.rho -= dt * bond;

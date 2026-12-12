@@ -741,7 +741,8 @@ BOOST_AUTO_TEST_CASE(testUnsupportedBounds) {
     // a floor above the cap is rejected whichever engine is used
     CliquetOption inverted(payoff, exercise, reset, 0.05, 0.02);
     inverted.setPricingEngine(ext::make_shared<AnalyticPerformanceEngine>(process));
-    BOOST_CHECK_THROW(inverted.NPV(), Error);
+    BOOST_CHECK_EXCEPTION(inverted.NPV(), Error,
+                          ExpectedErrorMessage("local floor greater than local cap"));
 
     const ext::shared_ptr<PricingEngine> engines[] = {
         ext::make_shared<AnalyticCliquetEngine>(process),
@@ -754,10 +755,14 @@ BOOST_AUTO_TEST_CASE(testUnsupportedBounds) {
         BOOST_REQUIRE(args != nullptr);
         Real* fields[] = {&args->accruedCoupon, &args->lastFixing, &args->globalCap,
                           &args->globalFloor};
-        for (Real* field : fields) {
-            *field = 0.5;
-            BOOST_CHECK_THROW(engine->calculate(), Error);
-            *field = Null<Real>();
+        const char* messages[] = {"cannot price options already started",
+                                  "cannot price options already started",
+                                  "cannot price globally capped/floored options",
+                                  "cannot price globally capped/floored options"};
+        for (Size i = 0; i < 4; ++i) {
+            *fields[i] = 0.5;
+            BOOST_CHECK_EXCEPTION(engine->calculate(), Error, ExpectedErrorMessage(messages[i]));
+            *fields[i] = Null<Real>();
         }
     }
 }
