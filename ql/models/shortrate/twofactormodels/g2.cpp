@@ -170,11 +170,12 @@ namespace QuantLib {
         // to +-inf at extreme x; an infinite endpoint still leaves the
         // product signed correctly, and Brent then bisects off the finite
         // side. The root is unique for any sign of the coupon amounts, since
-        // they share the sign of the rate and the last one is 1 + c_n > 0.
-        // The engine's own spread correction can produce negative amounts on
-        // ordinary positive-spread swaps; there the endpoint values can
-        // overflow to NaN at long maturities or large volatilities, and the
-        // root is then reported as not bracketed.
+        // they share the sign of the rate and the last one is 1 + c_n, which
+        // is positive for any realistic rate. The engine's own spread
+        // correction makes the amounts negative when it exceeds the fixed
+        // rate; there the endpoint values can overflow to NaN at long
+        // maturities or large volatilities, and the root is then reported as
+        // not bracketed.
         template <class F>
         Real widenedYBracket(const F& function, Real bound) {
             Real fLower = function(-bound), fUpper = function(bound);
